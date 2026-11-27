@@ -75,6 +75,8 @@ private fun ACRUXApp(activity: MainActivity) {
     var greeting by remember { mutableStateOf(prefs.getString("greeting", "At your service.") ?: "At your service.") }
     var apiKey by remember { mutableStateOf(prefs.getString("groq_key", "") ?: "") }
     var language by remember { mutableStateOf(prefs.getString("language", "Auto") ?: "Auto") }
+    var voiceRate by remember { mutableFloatStateOf(prefs.getFloat("voice_rate", 1f)) }
+    var voicePitch by remember { mutableFloatStateOf(prefs.getFloat("voice_pitch", 1f)) }
     var page by remember { mutableStateOf("home") }
     var draft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("SYSTEM READY") }
@@ -134,7 +136,7 @@ private fun ACRUXApp(activity: MainActivity) {
                 "settings" -> SettingsPage(assistantName, { assistantName = it; prefs.edit().putString("name", it).apply() },
                     greeting, { greeting = it; prefs.edit().putString("greeting", it).apply() },
                     apiKey, { apiKey = it; prefs.edit().putString("groq_key", it).apply() },
-                    language, { language = it; prefs.edit().putString("language", it).apply() }, { page = "home" })
+                    language, { language = it; prefs.edit().putString("language", it).apply() }, voiceRate, { voiceRate = it; prefs.edit().putFloat("voice_rate", it).apply() }, voicePitch, { voicePitch = it; prefs.edit().putFloat("voice_pitch", it).apply() }, { page = "home" })
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
                     when {
@@ -248,7 +250,7 @@ private fun ChatPage(name: String, messages: List<Message>, draft: String, onDra
 }
 
 @Composable
-private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: String, setGreeting: (String) -> Unit, apiKey: String, setKey: (String) -> Unit, language: String, setLanguage: (String) -> Unit, back: () -> Unit) {
+private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: String, setGreeting: (String) -> Unit, apiKey: String, setKey: (String) -> Unit, language: String, setLanguage: (String) -> Unit, voiceRate: Float, setVoiceRate: (Float) -> Unit, voicePitch: Float, setVoicePitch: (Float) -> Unit, back: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, null, tint = cyan) }; Text("Settings", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
@@ -261,6 +263,11 @@ private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: Stri
             OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("Language: " + language); Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }
             DropdownMenu(menu, { menu = false }) { listOf("Auto", "English", "Hindi", "Hinglish").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { setLanguage(item); menu = false }) } }
         }
+        Spacer(Modifier.height(16.dp)); Text("VOICE OUTPUT", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("Speech speed: ${String.format(Locale.US, "%.1f", voiceRate)}x", color = muted, fontSize = 12.sp)
+        Slider(value = voiceRate, onValueChange = setVoiceRate, valueRange = 0.6f..1.5f)
+        Text("Voice pitch: ${String.format(Locale.US, "%.1f", voicePitch)}x", color = muted, fontSize = 12.sp)
+        Slider(value = voicePitch, onValueChange = setVoicePitch, valueRange = 0.7f..1.4f)
         Spacer(Modifier.height(16.dp)); Text("GROQ AI CONNECTION", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Text("API key is stored in this app's private preferences. Do not share it or commit it to GitHub.", color = muted, fontSize = 12.sp)
         OutlinedTextField(apiKey, setKey, label = { Text("Groq API key") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
