@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.CalendarContract
+import java.util.Calendar
 import android.app.SearchManager
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -140,11 +142,30 @@ private fun ACRUXApp(activity: MainActivity) {
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
                     when {
-                        c.equals("timer", true) || c.contains("timer", true) -> {
-                            try { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, 300).putExtra(AlarmClock.EXTRA_MESSAGE, assistantName)) }
+                        c.contains("timer", true) -> {
+                            val seconds = parseTimerSeconds(c).coerceIn(1, 86400)
+                            try { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_MESSAGE, assistantName).putExtra(AlarmClock.EXTRA_SKIP_UI, false)) }
                             catch (_: Exception) { Toast.makeText(context, "Timer app unavailable", Toast.LENGTH_SHORT).show() }
                         }
-                        c.equals("search", true) -> { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, draft)); draft = "" }
+                        c.contains("alarm", true) -> {
+                            val time = Regex("(\\d{1,2})(?::|\\s)(\\d{2})").find(c)
+                            val hour = time?.groupValues?.get(1)?.toIntOrNull()
+                            val minute = time?.groupValues?.get(2)?.toIntOrNull()
+                            val intent = Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_MESSAGE, assistantName).putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                            if (hour != null && minute != null && hour in 0..23 && minute in 0..59) intent.putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                            try { context.startActivity(intent) } catch (_: Exception) { Toast.makeText(context, "Alarm app unavailable", Toast.LENGTH_SHORT).show() }
+                        }
+                        c.startsWith("event ", true) || c.startsWith("calendar ", true) || c.contains("create event", true) -> {
+                            val title = c.removePrefix("event ").removePrefix("Event ").removePrefix("calendar ").removePrefix("Calendar ").replace("create event", "", true).trim().ifBlank { "ACRUX reminder" }
+                            val start = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }.timeInMillis
+                            val end = start + 60 * 60 * 1000L
+                            val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, title).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+                            try { context.startActivity(intent) } catch (_: Exception) { Toast.makeText(context, "Calendar app unavailable", Toast.LENGTH_SHORT).show() }
+                        }
+                        c.equals("search", true) || c.startsWith("search ", true) -> {
+                            val query = c.removePrefix("search").trim().ifBlank { draft.trim() }
+                            if (query.isNotBlank()) try { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)) } catch (_: Exception) { Toast.makeText(context, "Search app unavailable", Toast.LENGTH_SHORT).show() }
+                        }
                         c.equals("tools", true) || c.contains("notes", true) || c.contains("calculator", true) -> page = "tools"
                         c.startsWith("open ", true) -> openTarget(context, c.substringAfter(" ").trim())
                         else -> { page = "chat"; draft = c }
@@ -324,4 +345,14 @@ private suspend fun askGroq(key: String, prompt: String, name: String, language:
         } else JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() } ?: "AI returned an empty response."
     } catch (e: Exception) { "Couldn't connect to AI: " + (e.localizedMessage ?: "network error") }
     finally { conn?.disconnect() }
+}
+
+
+private fun parseTimerSeconds(command: String): Int {
+    val text = command.lowercase(Locale.ROOT)
+    val amount = Regex("(\\\\d+)\\\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)").find(text) ?: return 300
+    val value = amount.groupValues[1].toIntOrNull() ?: return 300
+    val unit = amount.groupValues[2]
+    val multiplier = when { unit.startsWith("hour") || unit.startsWith("hr") -> 3600; unit.startsWith("min") -> 60; else -> 1 }
+    return (value.toLong() * multiplier).coerceAtMost(86400L).toInt()
 }
