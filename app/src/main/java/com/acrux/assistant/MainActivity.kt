@@ -109,7 +109,9 @@ private fun ACRUXApp(activity: MainActivity) {
         listening = false
         if (result.resultCode == Activity.RESULT_OK) {
             val spokenPrompt = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
-            if (spokenPrompt.isNotBlank() && !thinking) {
+            if (spokenPrompt.isNotBlank() && isWakeWordOnly(spokenPrompt)) {
+                Toast.makeText(context, "Wake word detected. Use Wake Listening to activate ACRUX.", Toast.LENGTH_LONG).show()
+            } else if (spokenPrompt.isNotBlank() && !thinking) {
                 draft = ""
                 chat.add(Message(spokenPrompt, true)); persistChat(); thinking = true; status = "THINKING"
                 scope.launch {
@@ -118,7 +120,7 @@ private fun ACRUXApp(activity: MainActivity) {
                     chat.add(Message(answer, false)); persistChat(); thinking = false; status = "SYSTEM READY"
                     activity.speak(answer, prefs.getFloat("voice_rate", 1f), prefs.getFloat("voice_pitch", 1f))
                 }
-            } else if (spokenPrompt.isNotBlank()) draft = spokenPrompt
+            } else if (spokenPrompt.isNotBlank() && !isWakeWordOnly(spokenPrompt)) draft = spokenPrompt
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -696,6 +698,11 @@ private fun startVoice(context: Context, launcher: androidx.activity.result.Acti
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ACRUX")
     }
     try { launcher.launch(intent) } catch (_: Exception) { Toast.makeText(context, "Voice input couldn't start", Toast.LENGTH_SHORT).show() }
+}
+
+private fun isWakeWordOnly(phrase: String): Boolean {
+    val normalized = phrase.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    return normalized in setOf("arise", "aris", "acrux", "acruy", "acrex", "across", "a crux", "a rise")
 }
 
 private fun isAccessibilityCommand(command: String): Boolean {
