@@ -178,6 +178,13 @@ private fun ACRUXApp(activity: MainActivity) {
         pendingContactAction = action
         pendingContactQuery = query.trim()
         pendingContactMessage = message.trim()
+        val directNumber = query.trim().replace(Regex("[^+0-9]"), "")
+        if (directNumber.length >= 7 && query.trim().matches(Regex("[+0-9() .-]{7,}"))) {
+            pendingContactName = "Phone number"
+            pendingContactNumber = directNumber
+            showContactConfirm = true
+            return
+        }
         if (query.isBlank() || query.equals("isko", true) || query.equals("contact", true)) {
             try { contactPicker.launch(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
             catch (_: Exception) { Toast.makeText(context, "Contacts picker unavailable", Toast.LENGTH_SHORT).show() }
@@ -247,17 +254,16 @@ private fun ACRUXApp(activity: MainActivity) {
                         }
                         c.matches(Regex("(?i)\\s*(call|dial|isko call|call this)\\s*")) -> Toast.makeText(context, "Contact/number batao, e.g. call 9876543210", Toast.LENGTH_LONG).show()
                         c.contains("message", true) || c.contains("sms", true) || c.contains("text ", true) || c.contains("msg ", true) || c.contains("isko msg", true) || c.contains("isko message", true) -> {
-                            val payload = c.replace(Regex("(?i)^\\s*(message|msg|sms|text)\\s+"), "")
+                            val payload = c.replace(Regex("(?i)^\\s*(send\\s+)?(message|msg|sms|text)\\s+(to\\s+)?"), "")
                                 .replace(Regex("(?i)^\\s*isko\\s+(message|msg|sms|text)\\s+"), "").trim()
-                            val number = payload.substringBefore(" ").replace(Regex("[^+0-9]"), "")
+                            val numberToken = payload.substringBefore(" ").trim()
+                            val recipientNumber = numberToken.replace(Regex("[^+0-9]"), "")
                             val message = payload.substringAfter(" ", "").trim()
-                            if (number.length >= 3) {
-                                try {
-                                    val intent = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + number))
-                                    if (message.isNotBlank()) intent.putExtra("sms_body", message)
-                                    context.startActivity(intent)
-                                } catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
-                            } else Toast.makeText(context, "Number/contact specify karo. Example: message 9876543210 Hello", Toast.LENGTH_LONG).show()
+                            if (recipientNumber.length >= 7 && numberToken.matches(Regex("[+0-9() .-]{7,}"))) {
+                                beginContactAction("message", recipientNumber, message)
+                            } else if (numberToken.isNotBlank()) {
+                                beginContactAction("message", numberToken, message)
+                            } else Toast.makeText(context, "Number/contact batao. Example: message 9876543210 Hello", Toast.LENGTH_LONG).show()
                         }
                         c.contains("timer", true) -> {
                             val seconds = parseTimerSeconds(c).coerceIn(1, 86400)
