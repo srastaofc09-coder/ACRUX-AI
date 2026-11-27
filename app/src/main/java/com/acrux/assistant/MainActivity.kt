@@ -144,6 +144,29 @@ private fun ACRUXApp(activity: MainActivity) {
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
                     when {
+                        // Natural-language YouTube commands: open, search, or request a song.
+                        c.contains("youtube", true) && (c.contains("search", true) || c.contains("play", true) || c.contains("gana", true) || c.contains("song", true) || c.contains("music", true)) -> {
+                            val query = c.replace(Regex("(?i)\\\\byoutube\\\\b"), "")
+                                .replace(Regex("(?i)\\\\b(search|search for|play|gana|song|music|par|pe|mein|me|chalao|bajao|khojo)\\\\b"), " ")
+                                .replace(Regex("(?i)\\\\b(please|open|kholo|khol|on)\\\\b"), " ")
+                                .trim().replace(Regex("\\\\s+"), " ")
+                            launchYouTubeSearch(context, query)
+                        }
+                        c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
+                        c.matches(Regex("(?i)\\\\s*(call|dial|isko call|call this)\\\\s*")) -> Toast.makeText(context, "Contact/number batao, e.g. call 9876543210", Toast.LENGTH_LONG).show()
+                        c.contains("message", true) || c.contains("sms", true) || c.contains("text ", true) || c.contains("msg ", true) || c.contains("isko msg", true) || c.contains("isko message", true) -> {
+                            val payload = c.replace(Regex("(?i)^\\\\s*(message|msg|sms|text)\\\\s+"), "")
+                                .replace(Regex("(?i)^\\\\s*isko\\\\s+(message|msg|sms|text)\\\\s+"), "").trim()
+                            val number = payload.substringBefore(" ").replace(Regex("[^+0-9]"), "")
+                            val message = payload.substringAfter(" ", "").trim()
+                            if (number.length >= 3) {
+                                try {
+                                    val intent = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + number))
+                                    if (message.isNotBlank()) intent.putExtra("sms_body", message)
+                                    context.startActivity(intent)
+                                } catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
+                            } else Toast.makeText(context, "Number/contact specify karo. Example: message 9876543210 Hello", Toast.LENGTH_LONG).show()
+                        }
                         c.contains("timer", true) -> {
                             val seconds = parseTimerSeconds(c).coerceIn(1, 86400)
                             try { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_MESSAGE, assistantName).putExtra(AlarmClock.EXTRA_SKIP_UI, false)) }
@@ -395,6 +418,28 @@ private fun parseTimerSeconds(command: String): Int {
     val unit = amount.groupValues[2]
     val multiplier = when { unit.startsWith("hour") || unit.startsWith("hr") -> 3600; unit.startsWith("min") -> 60; else -> 1 }
     return (value.toLong() * multiplier).coerceAtMost(86400L).toInt()
+}
+
+
+private fun launchYouTubeSearch(context: Context, query: String) {
+    try {
+        val intent = Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra(SearchManager.QUERY, query)
+        if (query.isBlank()) {
+            val launch = context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+            if (launch != null) context.startActivity(launch) else context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com")))
+        } else {
+            try { context.startActivity(intent) }
+            catch (_: Exception) {
+                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + encoded)))
+            }
+        }
+    } catch (_: Exception) {
+        try {
+            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + encoded)))
+        } catch (_: Exception) { Toast.makeText(context, "YouTube/search app unavailable", Toast.LENGTH_SHORT).show() }
+    }
 }
 
 private fun launchSystemSetting(context: Context, action: String, data: String? = null) {
