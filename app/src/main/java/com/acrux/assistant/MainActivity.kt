@@ -106,8 +106,17 @@ private fun ACRUXApp(activity: MainActivity) {
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         listening = false
         if (result.resultCode == Activity.RESULT_OK) {
-            draft = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            if (draft.isNotBlank()) status = "VOICE INPUT RECEIVED"
+            val spokenPrompt = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
+            if (spokenPrompt.isNotBlank() && !thinking) {
+                draft = ""
+                chat.add(Message(spokenPrompt, true)); persistChat(); thinking = true; status = "THINKING"
+                scope.launch {
+                    val answer = if (apiKey.isBlank()) "Open Settings and add your Groq API key to enable AI chat. Basic phone commands work without it."
+                    else askGroq(apiKey, spokenPrompt, assistantName, language, prefs.getString("personality", "Balanced") ?: "Balanced", prefs.getString("response_length", "Medium") ?: "Medium")
+                    chat.add(Message(answer, false)); persistChat(); thinking = false; status = "SYSTEM READY"
+                    activity.speak(answer, prefs.getFloat("voice_rate", 1f), prefs.getFloat("voice_pitch", 1f))
+                }
+            } else if (spokenPrompt.isNotBlank()) draft = spokenPrompt
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
