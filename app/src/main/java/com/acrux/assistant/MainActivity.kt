@@ -216,7 +216,7 @@ private fun ACRUXApp(activity: MainActivity) {
                         c.contains("sound settings", true) || c.contains("volume settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_SOUND_SETTINGS)
                         c.contains("app settings", true) || c.contains("application settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:" + context.packageName)
                         c.equals("tools", true) || c.contains("notes", true) || c.contains("calculator", true) -> page = "tools"
-                        c.startsWith("open ", true) -> openTarget(context, c.substringAfter(" ").trim())
+                        c.startsWith("open ", true) || c.endsWith(" kholo", true) || c.endsWith(" khol", true) || c.endsWith(" open", true) -> openTarget(context, extractAppTarget(c))
                         else -> { page = "chat"; draft = c }
                     }
                 }
@@ -369,10 +369,38 @@ private fun startVoice(context: Context, launcher: androidx.activity.result.Acti
     try { launcher.launch(intent) } catch (_: Exception) { Toast.makeText(context, "Voice input couldn't start", Toast.LENGTH_SHORT).show() }
 }
 
+private fun extractAppTarget(command: String): String {
+    return command.replace(Regex("(?i)^\\s*(please\\s+)?open\\s+"), "")
+        .replace(Regex("(?i)\\s+(please\\s+)?(kholo|khol|open)\\s*$"), "")
+        .trim()
+}
+
 private fun openTarget(context: Context, target: String) {
     if (target.isBlank()) return
     try {
-        val normalized = target.lowercase(Locale.ROOT)
+        val normalized = target.lowercase(Locale.ROOT).trim()
+        if (normalized in listOf("camera", "camera app", "photo")) {
+            context.startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE))
+            return
+        }
+        val knownPackages = mapOf(
+            "youtube" to "com.google.android.youtube",
+            "whatsapp" to "com.whatsapp",
+            "instagram" to "com.instagram.android",
+            "chrome" to "com.android.chrome",
+            "google chrome" to "com.android.chrome",
+            "maps" to "com.google.android.apps.maps",
+            "google maps" to "com.google.android.apps.maps",
+            "gmail" to "com.google.android.gm",
+            "spotify" to "com.spotify.music",
+            "facebook" to "com.facebook.katana",
+            "telegram" to "org.telegram.messenger"
+        )
+        val packageName = knownPackages[normalized]
+        if (packageName != null) {
+            val launch = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) { context.startActivity(launch); return }
+        }
         val apps = context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         val found = apps.firstOrNull { context.packageManager.getApplicationLabel(it).toString().lowercase(Locale.ROOT).contains(normalized) }
         if (found != null) {
