@@ -291,12 +291,12 @@ private fun ACRUXApp(activity: MainActivity) {
                                 .trim().replace(Regex("\\s+"), " ").ifBlank { draft.trim() }
                             if (query.isNotBlank()) try { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)) } catch (_: Exception) { Toast.makeText(context, "Search app unavailable", Toast.LENGTH_SHORT).show() }
                         }
-                        c.startsWith("call ", true) || c.startsWith("dial ", true) -> {
-                            val number = c.substringAfter(" ").trim().replace(Regex("[^+0-9]"), "")
-                            if (number.length >= 3) {
-                                try { context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number))) }
-                                catch (_: Exception) { Toast.makeText(context, "Dialer unavailable", Toast.LENGTH_SHORT).show() }
-                            } else Toast.makeText(context, "Enter a phone number after call/dial", Toast.LENGTH_SHORT).show()
+                        c.startsWith("call ", true) || c.startsWith("dial ", true) || c.startsWith("phone ", true) -> {
+                            val number = c.replace(Regex("(?i)^\\s*(call|dial|phone)\\s*"), "").trim()
+                            val digits = number.replace(Regex("[^+0-9]"), "")
+                            if (digits.length >= 7 && number.matches(Regex("[+0-9() .-]{7,}"))) beginContactAction("call", number)
+                            else if (number.isNotBlank()) beginContactAction("call", number)
+                            else Toast.makeText(context, "Number/contact batao, e.g. call 9876543210", Toast.LENGTH_LONG).show()
                         }
                         c.startsWith("sms ", true) || c.startsWith("text ", true) -> {
                             val payload = c.substringAfter(" ").trim()
