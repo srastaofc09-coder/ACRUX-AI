@@ -116,6 +116,7 @@ private fun ACRUXApp(activity: MainActivity) {
                             }
                         }
                     })
+                "tools" -> ToolsPage(context, { page = "home" })
                 "settings" -> SettingsPage(assistantName, { assistantName = it; prefs.edit().putString("name", it).apply() },
                     greeting, { greeting = it; prefs.edit().putString("greeting", it).apply() },
                     apiKey, { apiKey = it; prefs.edit().putString("groq_key", it).apply() },
@@ -128,6 +129,7 @@ private fun ACRUXApp(activity: MainActivity) {
                             catch (_: Exception) { Toast.makeText(context, "Timer app unavailable", Toast.LENGTH_SHORT).show() }
                         }
                         c.equals("search", true) -> { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, draft)); draft = "" }
+                        c.equals("tools", true) || c.contains("notes", true) || c.contains("calculator", true) -> page = "tools"
                         c.startsWith("open ", true) -> openTarget(context, c.substringAfter(" ").trim())
                         else -> { page = "chat"; draft = c }
                     }
@@ -174,6 +176,12 @@ private fun HomePage(name: String, greeting: String, status: String, onChat: () 
             Tile("AI CHAT", Icons.Default.Chat, Modifier.weight(1f), onChat)
             Tile("WEB SEARCH", Icons.Default.Search, Modifier.weight(1f)) { onCommand("search") }
             Tile("5-MIN TIMER", Icons.Default.Timer, Modifier.weight(1f)) { onCommand("timer") }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile("NOTES + CALC", Icons.Default.EditNote, Modifier.weight(1f)) { onCommand("tools") }
+            Tile("SETTINGS", Icons.Default.Settings, Modifier.weight(1f)) { onSettings() }
+            Tile("VOICE CHAT", Icons.Default.Mic, Modifier.weight(1f)) { onChat() }
         }
         Spacer(Modifier.height(14.dp))
         Surface(color = panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { onSettings() }) {
