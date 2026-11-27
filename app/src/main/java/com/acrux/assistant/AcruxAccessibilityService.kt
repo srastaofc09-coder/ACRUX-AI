@@ -1,0 +1,134 @@
+package com.acrux.assistant
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import java.util.Locale
+
+/** User-enabled accessibility bridge for voice-driven app interaction. */
+class AcruxAccessibilityService : AccessibilityService() {
+    private val commandReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val command = intent?.getStringExtra(EXTRA_COMMAND)?.trim().orEmpty()
+            if (command.isNotBlank()) handleCommand(command)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        ContextCompat.registerReceiver(this, commandReceiver, IntentFilter(ACTION_COMMAND), ContextCompat.RECEIVER_NOT_EXPORTED)
+        Toast.makeText(this, "ACRUX app-control service enabled", Toast.LENGTH_SHORT).show()
+    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { }
+    override fun onInterrupt() { }
+    override fun onDestroy() {
+        try { unregisterReceiver(commandReceiver) } catch (_: Exception) { }
+        super.onDestroy()
+    }
+
+    private fun handleCommand(raw: String) {
+        val c = raw.lowercase(Locale.ROOT).trim()
+        when {
+            c == "back" || c == "go back" || c == "peeche jao" -> performGlobalAction(GLOBAL_ACTION_BACK)
+            c == "home" || c == "home screen" -> performGlobalAction(GLOBAL_ACTION_HOME)
+            c == "recents" || c == "recent apps" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+            c.contains("scroll down") || c.contains("neeche scroll") || c == "down" -> scroll(true)
+            c.contains("scroll up") || c.contains("upar scroll") || c == "up" -> scroll(false)
+            c.startsWith("type ") || c.startsWith("write ") || c.startsWith("likho ") -> typeText(raw.substringAfter(' ').trim())
+            c.startsWith("tap ") || c.startsWith("click ") || c.startsWith("press ") || c.startsWith("select ") ||
+                c.startsWith("open chat") || c.startsWith("chat kholo") -> {
+                val target = when {
+                    c.startsWith("tap ") -> raw.substringAfter(' ').trim()
+                    c.startsWith("click ") -> raw.substringAfter(' ').trim()
+                    c.startsWith("press ") -> raw.substringAfter(' ').trim()
+                    c.startsWith("select ") -> raw.substringAfter(' ').trim()
+                    else -> "chat"
+                }
+                clickText(target)
+            }
+            c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" -> clickText("send")
+            c.startsWith("open ") || c.startsWith("launch ") || c.endsWith(" kholo") -> {
+                val target = raw.replace(Regex("(?i)^\\s*(open|launch)\\s+"), "")
+                    .replace(Regex("(?i)\\s+kholo$"), "").trim()
+                launchApp(target)
+            }
+            else -> announce("App control: tap [button], type [text], scroll down, back ya send")
+        }
+    }
+
+    private fun clickText(target: String) {
+        val needle = target.lowercase(Locale.ROOT).trim()
+        val root = rootInActiveWindow ?: run { announce("Foreground app screen nahi mil rahi"); return }
+        val nodes = collect(root)
+        val match = nodes.firstOrNull { node ->
+            val text = node.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val desc = node.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            (text.contains(needle) || desc.contains(needle)) && (node.isClickable || node.parent?.isClickable == true)
+        }
+        if (match == null) { announce("'$target' screen par nahi mila"); return }
+        val ok = if (match.isClickable) match.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            else match.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        announce(if (ok) "$target tap kiya" else "Tap action app ne accept nahi kiya")
+    }
+
+    private fun typeText(text: String) {
+        val root = rootInActiveWindow ?: run { announce("Foreground app screen nahi mil rahi"); return }
+        val nodes = collect(root)
+        val edit = nodes.firstOrNull { it.isFocused && it.isEditable } ?: nodes.firstOrNull { it.isEditable }
+        if (edit == null) { announce("Text field nahi mila. Pehle field par tap karo."); return }
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        val ok = edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        announce(if (ok) "Text type kar diya" else "Text field mein type nahi ho saka")
+    }
+
+    private fun scroll(forward: Boolean) {
+        val root = rootInActiveWindow ?: run { announce("Foreground app screen nahi mil rahi"); return }
+        val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val target = collect(root).firstOrNull { it.isScrollable }
+        val ok = target?.performAction(action) == true || root.performAction(action)
+        announce(if (ok) "Scroll kiya" else "Is screen par scroll nahi hua")
+    }
+
+    private fun launchApp(target: String) {
+        val needle = target.lowercase(Locale.ROOT).trim()
+        if (needle.isBlank()) { announce("App ka naam batao"); return }
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = packageManager.queryIntentActivities(intent, 0)
+        val chosen = matches.firstOrNull { it.loadLabel(packageManager).toString().lowercase(Locale.ROOT) == needle }
+            ?: matches.firstOrNull { it.loadLabel(packageManager).toString().lowercase(Locale.ROOT).contains(needle) }
+        if (chosen == null) { announce("$target app nahi mili"); return }
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(chosen.activityInfo.packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch)
+                announce("${chosen.loadLabel(packageManager)} open kar raha hoon")
+            } else announce("Is app ko launch nahi kar sakta")
+        } catch (_: Exception) { announce("App open nahi ho saki") }
+    }
+
+    private fun collect(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val result = ArrayList<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty() && result.size < 500) {
+            val node = queue.removeFirst()
+            result.add(node)
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
+        return result
+    }
+    private fun announce(message: String) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show() }
+
+    companion object {
+        const val ACTION_COMMAND = "com.acrux.assistant.ACCESSIBILITY_COMMAND"
+        const val EXTRA_COMMAND = "command"
+    }
+}
