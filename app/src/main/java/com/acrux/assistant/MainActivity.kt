@@ -171,7 +171,7 @@ private fun ACRUXApp(activity: MainActivity) {
                             launchYouTubeSearch(context, query)
                         }
                         c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
-                        c.matches(Regex("(?i)\\s*(call contact|contact ko call|message contact|contact ko message|msg contact)\\s*")) -> {
+                        c.matches(Regex("(?i)\\s*(call contact|contact ko call( lagao| karo)?|contact call( karo| lagao)?|message contact|contact ko message( karo)?|msg contact|isko call( lagao| karo)?|isko message( karo)?|isko msg( karo)?|call lagao|call karo|message karo|msg karo)\\s*")) -> {
                             pendingContactAction = if (c.contains("call", true)) "call" else "message"
                             try { contactPicker.launch(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
                             catch (_: Exception) { Toast.makeText(context, "Contacts picker unavailable", Toast.LENGTH_SHORT).show() }
