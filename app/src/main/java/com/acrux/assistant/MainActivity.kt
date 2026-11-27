@@ -187,8 +187,10 @@ private fun ACRUXApp(activity: MainActivity) {
                             val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, title).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
                             try { context.startActivity(intent) } catch (_: Exception) { Toast.makeText(context, "Calendar app unavailable", Toast.LENGTH_SHORT).show() }
                         }
-                        c.equals("search", true) || c.startsWith("search ", true) -> {
-                            val query = c.removePrefix("search").trim().ifBlank { draft.trim() }
+                        c.equals("search", true) || c.startsWith("search ", true) || c.startsWith("google ", true) || c.contains("google par", true) || c.contains("google pe", true) || c.contains("search karo", true) -> {
+                            val query = c.replace(Regex("(?i)^\\s*(search|google)\\s*"), "")
+                                .replace(Regex("(?i)\\b(google\\s*(par|pe)|search\\s*(karo|karna|for)|please|khojo|dhundo)\\b"), " ")
+                                .trim().replace(Regex("\\s+"), " ").ifBlank { draft.trim() }
                             if (query.isNotBlank()) try { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)) } catch (_: Exception) { Toast.makeText(context, "Search app unavailable", Toast.LENGTH_SHORT).show() }
                         }
                         c.startsWith("call ", true) || c.startsWith("dial ", true) -> {
