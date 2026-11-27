@@ -262,7 +262,16 @@ private fun ACRUXApp(activity: MainActivity) {
                     language, { language = it; prefs.edit().putString("language", it).apply() }, voiceRate, { voiceRate = it; prefs.edit().putFloat("voice_rate", it).apply() }, voicePitch, { voicePitch = it; prefs.edit().putFloat("voice_pitch", it).apply() }, personality, { personality = it; prefs.edit().putString("personality", it).apply() }, responseLength, { responseLength = it; prefs.edit().putString("response_length", it).apply() }, { page = "home" })
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
-                    if (isAccessibilityCommand(c)) {
+                    if (c.equals("start background listening", true) || c.equals("start wake listening", true)) {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            val serviceIntent = Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_START)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) ContextCompat.startForegroundService(context, serviceIntent) else context.startService(serviceIntent)
+                        } else Toast.makeText(context, "Wake Listening tile se microphone permission allow karo", Toast.LENGTH_LONG).show()
+                    } else if (c.equals("freeze", true) || c.equals("standby", true)) {
+                        context.startService(Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_FREEZE))
+                    } else if (c.equals("stop listening", true) || c.equals("stop acrux", true)) {
+                        context.startService(Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_STOP))
+                    } else if (isAccessibilityCommand(c)) {
                         context.sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND)
                             .putExtra(AcruxAccessibilityService.EXTRA_COMMAND, c))
                         Toast.makeText(context, "ACRUX app-control command: $c", Toast.LENGTH_SHORT).show()
@@ -449,6 +458,41 @@ private fun ACRUXApp(activity: MainActivity) {
 private fun HomePage(name: String, greeting: String, status: String, onChat: () -> Unit, onSettings: () -> Unit, onCommand: (String) -> Unit) {
     var command by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun startWakeService() {
+        val serviceIntent = Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_START)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) ContextCompat.startForegroundService(context, serviceIntent)
+            else context.startService(serviceIntent)
+            Toast.makeText(context, "ACRUX wake-word foreground service started", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "Wake service could not start. Open app and try again.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startWakeService() }
+    val wakePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else startWakeService()
+        } else Toast.makeText(context, "Microphone permission is required for wake listening", Toast.LENGTH_LONG).show()
+    }
+    DisposableEffect(context, onCommand) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val payload = intent?.getStringExtra(AcruxVoiceService.EXTRA_COMMAND).orEmpty()
+                when (intent?.action) {
+                    AcruxVoiceService.ACTION_VOICE_COMMAND -> if (payload.isNotBlank()) onCommand(payload)
+                    AcruxVoiceService.ACTION_SPEAK -> if (payload.isNotBlank()) (context as? MainActivity)?.speak(payload)
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(AcruxVoiceService.ACTION_VOICE_COMMAND)
+            addAction(AcruxVoiceService.ACTION_SPEAK)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { try { context.unregisterReceiver(receiver) } catch (_: Exception) { } }
+    }
     val voiceCommandLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
@@ -506,7 +550,19 @@ private fun HomePage(name: String, greeting: String, status: String, onChat: () 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tile("NOTES + CALC", Icons.Default.EditNote, Modifier.weight(1f)) { onCommand("tools") }
             Tile("SETTINGS", Icons.Default.Settings, Modifier.weight(1f)) { onSettings() }
+            Tile("WAKE LISTENING", Icons.Default.Mic, Modifier.weight(1f)) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else startWakeService()
+                } else wakePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile("APP CONTROL", Icons.Default.TouchApp, Modifier.weight(1f)) { onCommand("accessibility settings") }
             Tile("VOICE COMMAND", Icons.Default.Mic, Modifier.weight(1f)) { voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+            Tile("FREEZE / STOP", Icons.Default.Pause, Modifier.weight(1f)) { onCommand("freeze") }
         }
         Spacer(Modifier.height(16.dp))
         Spacer(Modifier.height(14.dp))
@@ -518,7 +574,7 @@ private fun HomePage(name: String, greeting: String, status: String, onChat: () 
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("Voice is user-activated in this first build. Always-on wake-word listening will need a transparent foreground service and battery controls.", color = muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+        Text("Wake Listening runs as a foreground microphone service with a persistent notification. Say ARISE / ACRUX to start a command session, FREEZE for standby, and STOP LISTENING to end it. Enable App Control in Accessibility settings for tap/type/scroll across apps.", color = muted, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 
