@@ -647,7 +647,7 @@ private fun isAccessibilityCommand(command: String): Boolean {
         c.startsWith("scroll ") || c == "back" || c == "go back" || c == "peeche jao" ||
         c == "home" || c == "home screen" || c == "recents" || c == "recent apps" ||
         c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" ||
-        c.startsWith("select ") || c.startsWith("open chat") || c.startsWith("chat kholo"
+        c.startsWith("select ") || c.startsWith("open chat") || c.startsWith("chat kholo")
 }
 private fun extractAppTarget(command: String): String {
     return command
