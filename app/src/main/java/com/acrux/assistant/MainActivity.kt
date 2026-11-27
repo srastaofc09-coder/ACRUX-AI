@@ -79,6 +79,8 @@ private fun ACRUXApp(activity: MainActivity) {
     var language by remember { mutableStateOf(prefs.getString("language", "Auto") ?: "Auto") }
     var voiceRate by remember { mutableFloatStateOf(prefs.getFloat("voice_rate", 1f)) }
     var voicePitch by remember { mutableFloatStateOf(prefs.getFloat("voice_pitch", 1f)) }
+    var personality by remember { mutableStateOf(prefs.getString("personality", "Balanced") ?: "Balanced") }
+    var responseLength by remember { mutableStateOf(prefs.getString("response_length", "Medium") ?: "Medium") }
     var page by remember { mutableStateOf("home") }
     var draft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("SYSTEM READY") }
@@ -129,7 +131,7 @@ private fun ACRUXApp(activity: MainActivity) {
                             chat.add(Message(prompt, true)); persistChat(); draft = ""; thinking = true; status = "THINKING"
                             scope.launch {
                                 val answer = if (apiKey.isBlank()) "Open Settings and add your Groq API key to enable AI chat. Basic phone commands work without it."
-                                else askGroq(apiKey, prompt, assistantName, language)
+                                else askGroq(apiKey, prompt, assistantName, language, prefs.getString("personality", "Balanced") ?: "Balanced", prefs.getString("response_length", "Medium") ?: "Medium")
                                 chat.add(Message(answer, false)); persistChat(); thinking = false; status = "SYSTEM READY"; activity.speak(answer, prefs.getFloat("voice_rate", 1f), prefs.getFloat("voice_pitch", 1f))
                             }
                         }
@@ -138,7 +140,7 @@ private fun ACRUXApp(activity: MainActivity) {
                 "settings" -> SettingsPage(assistantName, { assistantName = it; prefs.edit().putString("name", it).apply() },
                     greeting, { greeting = it; prefs.edit().putString("greeting", it).apply() },
                     apiKey, { apiKey = it; prefs.edit().putString("groq_key", it).apply() },
-                    language, { language = it; prefs.edit().putString("language", it).apply() }, voiceRate, { voiceRate = it; prefs.edit().putFloat("voice_rate", it).apply() }, voicePitch, { voicePitch = it; prefs.edit().putFloat("voice_pitch", it).apply() }, { page = "home" })
+                    language, { language = it; prefs.edit().putString("language", it).apply() }, voiceRate, { voiceRate = it; prefs.edit().putFloat("voice_rate", it).apply() }, voicePitch, { voicePitch = it; prefs.edit().putFloat("voice_pitch", it).apply() }, personality, { personality = it; prefs.edit().putString("personality", it).apply() }, responseLength, { responseLength = it; prefs.edit().putString("response_length", it).apply() }, { page = "home" })
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
                     when {
@@ -271,7 +273,7 @@ private fun ChatPage(name: String, messages: List<Message>, draft: String, onDra
 }
 
 @Composable
-private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: String, setGreeting: (String) -> Unit, apiKey: String, setKey: (String) -> Unit, language: String, setLanguage: (String) -> Unit, voiceRate: Float, setVoiceRate: (Float) -> Unit, voicePitch: Float, setVoicePitch: (Float) -> Unit, back: () -> Unit) {
+private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: String, setGreeting: (String) -> Unit, apiKey: String, setKey: (String) -> Unit, language: String, setLanguage: (String) -> Unit, voiceRate: Float, setVoiceRate: (Float) -> Unit, voicePitch: Float, setVoicePitch: (Float) -> Unit, personality: String, setPersonality: (String) -> Unit, responseLength: String, setResponseLength: (String) -> Unit, back: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, null, tint = cyan) }; Text("Settings", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
@@ -289,6 +291,18 @@ private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: Stri
         Slider(value = voiceRate, onValueChange = setVoiceRate, valueRange = 0.6f..1.5f)
         Text("Voice pitch: ${String.format(Locale.US, "%.1f", voicePitch)}x", color = muted, fontSize = 12.sp)
         Slider(value = voicePitch, onValueChange = setVoicePitch, valueRange = 0.7f..1.4f)
+        Spacer(Modifier.height(16.dp)); Text("AI PERSONALITY", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        var personalityMenu by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { personalityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Style: " + personality); Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }
+            DropdownMenu(personalityMenu, { personalityMenu = false }) { listOf("Balanced", "Professional", "Friendly", "Witty", "Calm", "Concise").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { setPersonality(item); personalityMenu = false }) } }
+        }
+        var lengthMenu by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { lengthMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Response length: " + responseLength); Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }
+            DropdownMenu(lengthMenu, { lengthMenu = false }) { listOf("Short", "Medium", "Detailed").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { setResponseLength(item); lengthMenu = false }) } }
+        }
+        Text("These preferences affect future AI replies.", color = muted, fontSize = 12.sp)
         Spacer(Modifier.height(16.dp)); Text("GROQ AI CONNECTION", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Text("API key is stored in this app's private preferences. Do not share it or commit it to GitHub.", color = muted, fontSize = 12.sp)
         OutlinedTextField(apiKey, setKey, label = { Text("Groq API key") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -323,7 +337,7 @@ private fun openTarget(context: Context, target: String) {
     } catch (_: Exception) { Toast.makeText(context, "Couldn't open " + target, Toast.LENGTH_SHORT).show() }
 }
 
-private suspend fun askGroq(key: String, prompt: String, name: String, language: String): String = withContext(Dispatchers.IO) {
+private suspend fun askGroq(key: String, prompt: String, name: String, language: String, personality: String, responseLength: String): String = withContext(Dispatchers.IO) {
     var conn: HttpURLConnection? = null
     try {
         conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
@@ -331,10 +345,12 @@ private suspend fun askGroq(key: String, prompt: String, name: String, language:
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("Authorization", "Bearer " + key)
         val lang = if (language == "Auto") "the user's language" else language
-        val system = "You are " + name + ", a helpful Android assistant. Be honest about actions and reply in " + lang + ". Keep answers concise."
+        val style = when (personality) { "Professional" -> "Use a polished, professional tone."; "Friendly" -> "Use a warm, friendly tone without being overly familiar."; "Witty" -> "Use light, appropriate wit when it fits."; "Calm" -> "Use a calm, reassuring and clear tone."; "Concise" -> "Be especially direct and brief."; else -> "Use a balanced, clear and helpful tone." }
+        val length = when (responseLength) { "Short" -> "Answer in a few sentences."; "Detailed" -> "Give a thorough, well-organized answer when useful."; else -> "Use moderate detail." }
+        val system = "You are " + name + ", a helpful Android assistant. Be honest about actions and never claim an action succeeded unless the app actually did it. Reply in " + lang + ". " + style + " " + length
         val payload = JSONObject().put("model", "openai/gpt-oss-120b")
             .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", prompt)))
-            .put("temperature", 0.7).put("max_tokens", 700).toString()
+            .put("temperature", 0.7).put("max_tokens", when (responseLength) { "Short" -> 350; "Detailed" -> 1400; else -> 700 }).toString()
         conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
