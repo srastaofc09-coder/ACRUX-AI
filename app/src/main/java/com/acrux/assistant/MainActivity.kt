@@ -173,6 +173,11 @@ private fun ACRUXApp(activity: MainActivity) {
         } else Toast.makeText(context, "Camera permission is required for flashlight", Toast.LENGTH_LONG).show()
     }
 
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestBluetoothEnable(context)
+        else Toast.makeText(context, "Bluetooth permission denied; Bluetooth was not changed", Toast.LENGTH_LONG).show()
+    }
+
     val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && pendingContactNumber.isNotBlank() && pendingContactMessage.isNotBlank()) {
             val sent = sendSmsNow(context, pendingContactNumber, pendingContactMessage)
@@ -266,6 +271,21 @@ private fun ACRUXApp(activity: MainActivity) {
                             launchYouTubeSearch(context, query)
                         }
                         c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
+                        c.contains("bluetooth", true) && (c.contains("on", true) || c.contains("enable", true) || c.contains("off", true) || c.contains("disable", true) || c.contains("turn", true) || c.contains("chalu", true) || c.contains("band", true)) -> {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                                bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            } else requestBluetoothEnable(context)
+                        }
+                        c.contains("whatsapp", true) && (c.contains("call", true) || c.contains("phone", true) || c.contains("message", true) || c.contains("msg", true) || c.contains("text", true) || c.contains("send", true)) -> {
+                            val number = Regex("\\\\+?[0-9][0-9 ()-]{6,}").find(c)?.value.orEmpty().replace(Regex("[^0-9]"), "")
+                            val isCall = c.contains("call", true) || c.contains("phone", true)
+                            val message = if (isCall) "" else c.substringAfter(number, "").trim()
+                                .replace(Regex("(?i)\\\\b(whatsapp|message|msg|text|send|to|please|karo|karna|bhejo|bhejna|ko)\\\\b"), " ").trim()
+                            if (number.length >= 7) {
+                                if (isCall) launchWhatsAppChat(context, number) else launchWhatsAppMessage(context, number, message)
+                            } else Toast.makeText(context, "WhatsApp command mein number bolo, e.g. WhatsApp message 919876543210 Hello", Toast.LENGTH_LONG).show()
+                        }
                         (c.contains("call", true) || c.contains("phone", true) || c.contains("message", true) || c.contains("msg", true) || c.contains("sms", true)) &&
                             (c.contains("ko", true) || c.contains("contact", true) || c.contains("mom", true) || c.contains("mother", true) || c.contains("dad", true) || c.contains("mummy", true) || c.contains("papa", true) || c.contains("isko", true)) -> {
                             val action = if (c.contains("call", true) || c.contains("phone", true)) "call" else "message"
@@ -697,6 +717,38 @@ private fun parseTimerSeconds(command: String): Int {
     return (value.toLong() * multiplier).coerceAtMost(86400L).toInt()
 }
 
+
+
+private fun requestBluetoothEnable(context: Context) {
+    try {
+        context.startActivity(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE))
+    } catch (_: Exception) {
+        try { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        catch (_: Exception) { Toast.makeText(context, "Bluetooth settings unavailable", Toast.LENGTH_SHORT).show() }
+    }
+}
+
+private fun launchWhatsAppChat(context: Context, number: String) {
+    val digits = number.replace(Regex("[^0-9]"), "")
+    if (digits.isBlank()) return
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + digits)).setPackage("com.whatsapp"))
+    } catch (_: Exception) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + digits))) }
+        catch (_: Exception) { Toast.makeText(context, "WhatsApp unavailable", Toast.LENGTH_SHORT).show() }
+    }
+}
+
+private fun launchWhatsAppMessage(context: Context, number: String, message: String) {
+    val digits = number.replace(Regex("[^0-9]"), "")
+    if (digits.isBlank()) return
+    val url = "https://wa.me/" + digits + if (message.isBlank()) "" else "?text=" + java.net.URLEncoder.encode(message, "UTF-8")
+    try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage("com.whatsapp")) }
+    catch (_: Exception) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        catch (_: Exception) { Toast.makeText(context, "WhatsApp unavailable", Toast.LENGTH_SHORT).show() }
+    }
+}
 
 private fun launchYouTubeSearch(context: Context, query: String) {
     val packageName = "com.google.android.youtube"
