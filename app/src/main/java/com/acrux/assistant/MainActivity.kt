@@ -117,6 +117,7 @@ private fun ACRUXApp(activity: MainActivity) {
     var pendingContactName by remember { mutableStateOf("") }
     var pendingContactNumber by remember { mutableStateOf("") }
     var pendingContactQuery by remember { mutableStateOf("") }
+    var pendingContactMessage by remember { mutableStateOf("") }
     var showContactConfirm by remember { mutableStateOf(false) }
 
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -146,6 +147,14 @@ private fun ACRUXApp(activity: MainActivity) {
         } else if (!granted) Toast.makeText(context, "Phone permission is needed to place the confirmed call", Toast.LENGTH_LONG).show()
     }
 
+    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && pendingContactNumber.isNotBlank() && pendingContactMessage.isNotBlank()) {
+            val sent = sendSmsNow(context, pendingContactNumber, pendingContactMessage)
+            Toast.makeText(context, if (sent) "SMS send requested" else "SMS couldn't be sent", Toast.LENGTH_LONG).show()
+            if (sent) activity.speak("SMS send requested")
+        } else if (!granted) Toast.makeText(context, "SMS permission denied; message was not sent", Toast.LENGTH_LONG).show()
+    }
+
     val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && pendingContactQuery.isNotBlank()) {
             val found = findContactPhone(context, pendingContactQuery)
@@ -165,9 +174,10 @@ private fun ACRUXApp(activity: MainActivity) {
         }
     }
 
-    fun beginContactAction(action: String, query: String) {
+    fun beginContactAction(action: String, query: String, message: String = "") {
         pendingContactAction = action
         pendingContactQuery = query.trim()
+        pendingContactMessage = message.trim()
         if (query.isBlank() || query.equals("isko", true) || query.equals("contact", true)) {
             try { contactPicker.launch(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
             catch (_: Exception) { Toast.makeText(context, "Contacts picker unavailable", Toast.LENGTH_SHORT).show() }
@@ -226,9 +236,11 @@ private fun ACRUXApp(activity: MainActivity) {
                         (c.contains("call", true) || c.contains("phone", true) || c.contains("message", true) || c.contains("msg", true) || c.contains("sms", true)) &&
                             (c.contains("ko", true) || c.contains("contact", true) || c.contains("mom", true) || c.contains("mother", true) || c.contains("dad", true) || c.contains("mummy", true) || c.contains("papa", true) || c.contains("isko", true)) -> {
                             val action = if (c.contains("call", true) || c.contains("phone", true)) "call" else "message"
-                            val query = c.replace(Regex("(?i)\\b(call|phone|ring|message|msg|sms|text|isko|contact|ko|lagao|lagana|karo|karna|bhejo|bhejna|send|please|to|par|pe)\\b"), " ")
+                            val messageMatch = if (action == "message") Regex("(?i)^(.+?)\\s+ko\\s+(?:message|msg|sms|text)\\s+(?:(?:karo|bhejo|send karo)\\s*)?(.*)$").find(c) else null
+                            val query = messageMatch?.groupValues?.get(1)?.trim() ?: c.replace(Regex("(?i)\\b(call|phone|ring|message|msg|sms|text|isko|contact|ko|lagao|lagana|karo|karna|bhejo|bhejna|send|please|to|par|pe)\\b"), " ")
                                 .replace(Regex("\\s+"), " ").trim()
-                            beginContactAction(action, query)
+                            val message = messageMatch?.groupValues?.get(2)?.trim().orEmpty()
+                            beginContactAction(action, query, message)
                         }
                         c.matches(Regex("(?i)\\s*(call contact|contact call|message contact|msg contact|call lagao|call karo|message karo|msg karo|isko call|isko message|isko msg)\\s*")) -> {
                             beginContactAction(if (c.contains("call", true)) "call" else "message", "")
@@ -314,7 +326,7 @@ private fun ACRUXApp(activity: MainActivity) {
                 AlertDialog(
                     onDismissRequest = { showContactConfirm = false },
                     title = { Text("Confirm contact") },
-                    text = { Text(if (pendingContactAction == "call") "ACRUX: ${pendingContactName} ko call karun? Number: ${pendingContactNumber}" else "ACRUX: ${pendingContactName} ko message compose karun? Number: ${pendingContactNumber}") },
+                    text = { Text(if (pendingContactAction == "call") "ACRUX: ${pendingContactName} ko call karun? Number: ${pendingContactNumber}" else if (pendingContactMessage.isNotBlank()) "ACRUX: ${pendingContactName} ko yeh SMS bhejun?\\n\\n${pendingContactMessage}" else "ACRUX: ${pendingContactName} ke liye SMS compose karun? Number: ${pendingContactNumber}") },
                     confirmButton = {
                         TextButton(onClick = {
                             showContactConfirm = false
@@ -323,6 +335,12 @@ private fun ACRUXApp(activity: MainActivity) {
                                     try { context.startActivity(Intent(Intent.ACTION_CALL, android.net.Uri.parse("tel:" + pendingContactNumber))) }
                                     catch (_: Exception) { Toast.makeText(context, "Call couldn't be started", Toast.LENGTH_SHORT).show() }
                                 } else callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                            } else if (pendingContactMessage.isNotBlank()) {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+                                    val sent = sendSmsNow(context, pendingContactNumber, pendingContactMessage)
+                                    Toast.makeText(context, if (sent) "SMS send requested" else "SMS couldn't be sent", Toast.LENGTH_LONG).show()
+                                    if (sent) activity.speak("SMS send requested")
+                                } else smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
                             } else {
                                 try { context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + pendingContactNumber))) }
                                 catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
@@ -488,6 +506,17 @@ private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: Stri
         Spacer(Modifier.height(16.dp)); Text("PRIVACY", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Text("Microphone is requested only when you tap voice input. This build uses Android speech recognition and does not save raw audio. Background wake-word listening is not active yet.", color = muted, fontSize = 13.sp)
     }
+}
+
+private fun sendSmsNow(context: Context, number: String, message: String): Boolean {
+    if (number.isBlank() || message.isBlank()) return false
+    return try {
+        val smsManager = android.telephony.SmsManager.getDefault()
+        val parts = smsManager.divideMessage(message)
+        if (parts.size > 1) smsManager.sendMultipartTextMessage(number, null, parts, null, null)
+        else smsManager.sendTextMessage(number, null, message, null, null)
+        true
+    } catch (_: Exception) { false }
 }
 
 private fun findContactPhone(context: Context, query: String): Pair<String, String>? {
