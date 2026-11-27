@@ -113,6 +113,24 @@ private fun ACRUXApp(activity: MainActivity) {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoice(context, voiceLauncher) else status = "MIC PERMISSION DENIED"
     }
+    var pendingContactAction by remember { mutableStateOf("") }
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val selected = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && selected != null) {
+            try {
+                context.contentResolver.query(selected, arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val number = cursor.getString(0)?.replace(Regex("[^+0-9]"), "").orEmpty()
+                        if (number.length >= 3) {
+                            if (pendingContactAction == "call") context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number)))
+                            else context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + number)))
+                        } else Toast.makeText(context, "Selected contact has no phone number", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (_: Exception) { Toast.makeText(context, "Couldn't read selected contact", Toast.LENGTH_SHORT).show() }
+        }
+        pendingContactAction = ""
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = cyan, secondary = violet, background = bg, surface = panel)) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg, Color(0xFF0B1426), bg)))) {
@@ -153,6 +171,11 @@ private fun ACRUXApp(activity: MainActivity) {
                             launchYouTubeSearch(context, query)
                         }
                         c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
+                        c.matches(Regex("(?i)\\s*(call contact|contact ko call|message contact|contact ko message|msg contact)\\s*")) -> {
+                            pendingContactAction = if (c.contains("call", true)) "call" else "message"
+                            try { contactPicker.launch(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                            catch (_: Exception) { Toast.makeText(context, "Contacts picker unavailable", Toast.LENGTH_SHORT).show() }
+                        }
                         c.matches(Regex("(?i)\\s*(call|dial|isko call|call this)\\s*")) -> Toast.makeText(context, "Contact/number batao, e.g. call 9876543210", Toast.LENGTH_LONG).show()
                         c.contains("message", true) || c.contains("sms", true) || c.contains("text ", true) || c.contains("msg ", true) || c.contains("isko msg", true) || c.contains("isko message", true) -> {
                             val payload = c.replace(Regex("(?i)^\\s*(message|msg|sms|text)\\s+"), "")
