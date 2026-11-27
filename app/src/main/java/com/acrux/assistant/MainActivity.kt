@@ -402,8 +402,11 @@ private fun startVoice(context: Context, launcher: androidx.activity.result.Acti
 }
 
 private fun extractAppTarget(command: String): String {
-    return command.replace(Regex("(?i)^\\s*(please\\s+)?open\\s+"), "")
-        .replace(Regex("(?i)\\s+(please\\s+)?(kholo|khol|open)\\s*$"), "")
+    return command
+        .replace(Regex("(?i)^\\s*(please\\s+)?(open|launch|start|chalao|kholo|khol)\\s+"), "")
+        .replace(Regex("(?i)\\s+(please\\s+)?(kholo|khol|open|launch|start)\\s*$"), "")
+        .replace(Regex("(?i)\\s+(app|application)\\s*$"), "")
+        .replace(Regex("(?i)^\\s*(mere phone ka|phone ka|my)\\s+"), "")
         .trim()
 }
 
