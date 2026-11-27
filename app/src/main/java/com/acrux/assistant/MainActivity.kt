@@ -443,7 +443,7 @@ private suspend fun askGroq(key: String, prompt: String, name: String, language:
 
 private fun parseTimerSeconds(command: String): Int {
     val text = command.lowercase(Locale.ROOT)
-    val amount = Regex("(\\\\d+)\\\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)").find(text) ?: return 300
+    val amount = Regex("(\\d+)\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)").find(text) ?: return 300
     val value = amount.groupValues[1].toIntOrNull() ?: return 300
     val unit = amount.groupValues[2]
     val multiplier = when { unit.startsWith("hour") || unit.startsWith("hr") -> 3600; unit.startsWith("min") -> 60; else -> 1 }
