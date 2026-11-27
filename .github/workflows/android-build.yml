@@ -3,6 +3,10 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+concurrency:
+  group: acrux-android-build
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
