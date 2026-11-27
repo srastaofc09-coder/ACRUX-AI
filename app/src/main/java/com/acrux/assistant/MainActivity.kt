@@ -300,6 +300,24 @@ private fun HomePage(name: String, greeting: String, status: String, onChat: () 
             Tile("SETTINGS", Icons.Default.Settings, Modifier.weight(1f)) { onSettings() }
             Tile("VOICE CHAT", Icons.Default.Mic, Modifier.weight(1f)) { onChat() }
         }
+        Spacer(Modifier.height(16.dp))
+        Text("TRY A COMMAND", color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "Open YouTube" to "YouTube kholo",
+                "Search a song on YouTube" to "YouTube par Arijit Singh songs search karke play karo",
+                "Open WhatsApp" to "WhatsApp kholo",
+                "Choose a contact to call" to "isko call lagao"
+            ).forEach { (label, commandText) ->
+                Surface(color = panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onCommand(commandText) }) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                        Icon(Icons.Default.PlayArrow, null, tint = cyan)
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Surface(color = panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { onSettings() }) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
