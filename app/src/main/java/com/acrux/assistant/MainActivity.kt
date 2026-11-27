@@ -112,7 +112,7 @@ private fun ACRUXApp(activity: MainActivity) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg, Color(0xFF0B1426), bg)))) {
             when (page) {
                 "chat" -> ChatPage(assistantName, chat, draft, { draft = it }, thinking, listening, status,
-                    { page = "home" },
+                    { page = "home" }, { chat.clear(); chat.add(Message("Chat cleared.", false)); persistChat() },
                     {
                         listening = true; status = "LISTENING"
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -122,11 +122,11 @@ private fun ACRUXApp(activity: MainActivity) {
                     {
                         val prompt = draft.trim()
                         if (prompt.isNotEmpty() && !thinking) {
-                            chat.add(Message(prompt, true)); draft = ""; thinking = true; status = "THINKING"
+                            chat.add(Message(prompt, true)); persistChat(); draft = ""; thinking = true; status = "THINKING"
                             scope.launch {
                                 val answer = if (apiKey.isBlank()) "Open Settings and add your Groq API key to enable AI chat. Basic phone commands work without it."
                                 else askGroq(apiKey, prompt, assistantName, language)
-                                chat.add(Message(answer, false)); thinking = false; status = "SYSTEM READY"; activity.speak(answer)
+                                chat.add(Message(answer, false)); persistChat(); thinking = false; status = "SYSTEM READY"; activity.speak(answer, prefs.getFloat("voice_rate", 1f), prefs.getFloat("voice_pitch", 1f))
                             }
                         }
                     })
@@ -221,12 +221,12 @@ private fun Tile(title: String, icon: androidx.compose.ui.graphics.vector.ImageV
 }
 
 @Composable
-private fun ChatPage(name: String, messages: List<Message>, draft: String, onDraft: (String) -> Unit, busy: Boolean, listening: Boolean, status: String, back: () -> Unit, mic: () -> Unit, send: () -> Unit) {
+private fun ChatPage(name: String, messages: List<Message>, draft: String, onDraft: (String) -> Unit, busy: Boolean, listening: Boolean, status: String, back: () -> Unit, clearChat: () -> Unit, mic: () -> Unit, send: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, null, tint = cyan) }
             Column(Modifier.weight(1f)) { Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text(if (busy) "PROCESSING..." else status, color = cyan, fontSize = 10.sp) }
-            Icon(Icons.Default.BubbleChart, null, tint = violet, modifier = Modifier.size(30.dp))
+            IconButton(onClick = clearChat) { Icon(Icons.Default.DeleteSweep, "Clear chat history", tint = violet) }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(messages) { message ->
