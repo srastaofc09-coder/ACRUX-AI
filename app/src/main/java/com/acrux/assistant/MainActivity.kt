@@ -259,6 +259,24 @@ private fun ACRUXApp(activity: MainActivity) {
 @Composable
 private fun HomePage(name: String, greeting: String, status: String, onChat: () -> Unit, onSettings: () -> Unit, onCommand: (String) -> Unit) {
     var command by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voiceCommandLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
+            if (spoken.isNotBlank()) onCommand(spoken)
+            else Toast.makeText(context, "Command sunai nahi diya, dobara bolo", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a command to ACRUX")
+            }
+            try { voiceCommandLauncher.launch(intent) } catch (_: Exception) { Toast.makeText(context, "Voice input couldn't start", Toast.LENGTH_SHORT).show() }
+        } else Toast.makeText(context, "Microphone permission denied", Toast.LENGTH_SHORT).show()
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -284,6 +302,7 @@ private fun HomePage(name: String, greeting: String, status: String, onChat: () 
             Icon(Icons.Default.Terminal, null, tint = cyan)
             TextField(command, { command = it }, Modifier.weight(1f), placeholder = { Text("Ask ACRUX or type command", color = muted) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
+            IconButton(onClick = { voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Icon(Icons.Default.Mic, "Speak command", tint = cyan) }
             IconButton(onClick = { if (command.isNotBlank()) { onCommand(command); command = "" } }) { Icon(Icons.Default.Send, "Run command", tint = cyan) }
         }
         Spacer(Modifier.height(18.dp))
@@ -298,26 +317,9 @@ private fun HomePage(name: String, greeting: String, status: String, onChat: () 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tile("NOTES + CALC", Icons.Default.EditNote, Modifier.weight(1f)) { onCommand("tools") }
             Tile("SETTINGS", Icons.Default.Settings, Modifier.weight(1f)) { onSettings() }
-            Tile("VOICE CHAT", Icons.Default.Mic, Modifier.weight(1f)) { onChat() }
+            Tile("VOICE COMMAND", Icons.Default.Mic, Modifier.weight(1f)) { voicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
         }
         Spacer(Modifier.height(16.dp))
-        Text("TRY A COMMAND", color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "Open YouTube" to "YouTube kholo",
-                "Search a song on YouTube" to "YouTube par Arijit Singh songs search karke play karo",
-                "Open WhatsApp" to "WhatsApp kholo",
-                "Choose a contact to call" to "isko call lagao"
-            ).forEach { (label, commandText) ->
-                Surface(color = panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onCommand(commandText) }) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                        Icon(Icons.Default.PlayArrow, null, tint = cyan)
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(14.dp))
         Surface(color = panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { onSettings() }) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
