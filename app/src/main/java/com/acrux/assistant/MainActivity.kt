@@ -80,7 +80,21 @@ private fun ACRUXApp(activity: MainActivity) {
     var status by remember { mutableStateOf("SYSTEM READY") }
     var thinking by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
-    val chat = remember { mutableStateListOf(Message("Hello. I'm " + assistantName + ". " + greeting, false)) }
+    val chat = remember {
+        val saved = try { JSONArray(prefs.getString("chat_history", "[]")) } catch (_: Exception) { JSONArray() }
+        mutableStateListOf<Message>().apply {
+            for (i in 0 until saved.length()) {
+                val item = saved.optJSONObject(i) ?: continue
+                add(Message(item.optString("text"), item.optBoolean("user")))
+            }
+            if (isEmpty()) add(Message("Hello. I'm " + assistantName + ". " + greeting, false))
+        }
+    }
+    fun persistChat() {
+        val arr = JSONArray()
+        chat.takeLast(150).forEach { arr.put(JSONObject().put("text", it.text).put("user", it.user)) }
+        prefs.edit().putString("chat_history", arr.toString()).apply()
+    }
     val scope = rememberCoroutineScope()
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
