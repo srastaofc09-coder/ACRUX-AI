@@ -168,6 +168,30 @@ private fun ACRUXApp(activity: MainActivity) {
                             val query = c.removePrefix("search").trim().ifBlank { draft.trim() }
                             if (query.isNotBlank()) try { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)) } catch (_: Exception) { Toast.makeText(context, "Search app unavailable", Toast.LENGTH_SHORT).show() }
                         }
+                        c.startsWith("call ", true) || c.startsWith("dial ", true) -> {
+                            val number = c.substringAfter(" ").trim().replace(Regex("[^+0-9]"), "")
+                            if (number.length >= 3) {
+                                try { context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number))) }
+                                catch (_: Exception) { Toast.makeText(context, "Dialer unavailable", Toast.LENGTH_SHORT).show() }
+                            } else Toast.makeText(context, "Enter a phone number after call/dial", Toast.LENGTH_SHORT).show()
+                        }
+                        c.startsWith("sms ", true) || c.startsWith("text ", true) -> {
+                            val payload = c.substringAfter(" ").trim()
+                            val number = payload.substringBefore(" ").replace(Regex("[^+0-9]"), "")
+                            val message = payload.substringAfter(" ", "").trim()
+                            if (number.length >= 3) {
+                                try {
+                                    val intent = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + number))
+                                    if (message.isNotBlank()) intent.putExtra("sms_body", message)
+                                    context.startActivity(intent)
+                                } catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
+                            } else Toast.makeText(context, "Use: sms number message", Toast.LENGTH_SHORT).show()
+                        }
+                        c.contains("wifi settings", true) || c.contains("wi-fi settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_WIFI_SETTINGS)
+                        c.contains("bluetooth settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                        c.contains("display settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_DISPLAY_SETTINGS)
+                        c.contains("sound settings", true) || c.contains("volume settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_SOUND_SETTINGS)
+                        c.contains("app settings", true) || c.contains("application settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:" + context.packageName)
                         c.equals("tools", true) || c.contains("notes", true) || c.contains("calculator", true) -> page = "tools"
                         c.startsWith("open ", true) -> openTarget(context, c.substringAfter(" ").trim())
                         else -> { page = "chat"; draft = c }
@@ -371,4 +395,14 @@ private fun parseTimerSeconds(command: String): Int {
     val unit = amount.groupValues[2]
     val multiplier = when { unit.startsWith("hour") || unit.startsWith("hr") -> 3600; unit.startsWith("min") -> 60; else -> 1 }
     return (value.toLong() * multiplier).coerceAtMost(86400L).toInt()
+}
+
+private fun launchSystemSetting(context: Context, action: String, data: String? = null) {
+    try {
+        val intent = Intent(action)
+        if (data != null) intent.data = android.net.Uri.parse(data)
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(context, "That settings screen is unavailable", Toast.LENGTH_SHORT).show()
+    }
 }
