@@ -164,9 +164,9 @@ private fun ACRUXApp(activity: MainActivity) {
                     when {
                         // Natural-language YouTube commands: open, search, or request a song.
                         c.contains("youtube", true) && (c.contains("search", true) || c.contains("play", true) || c.contains("gana", true) || c.contains("song", true) || c.contains("music", true)) -> {
-                            val query = c.replace(Regex("(?i)\\\\byoutube\\\\b"), "")
-                                .replace(Regex("(?i)\\\\b(search|search for|play|gana|gaana|song|music|par|pe|mein|me|chalao|bajao|khojo|karke|kar ke|karo|karna|please|open|kholo|khol|on|the|a)\\\\b"), " ")
-                                .trim().replace(Regex("\\\\s+"), " ")
+                            val query = c.replace(Regex("(?i)\\byoutube\\b"), "")
+                                .replace(Regex("(?i)\\b(search|search for|play|gana|gaana|song|music|par|pe|mein|me|chalao|bajao|khojo|karke|kar ke|karo|karna|please|open|kholo|khol|on|the|a)\\b"), " ")
+                                .trim().replace(Regex("\\s+"), " ")
                             launchYouTubeSearch(context, query)
                         }
                         c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
@@ -504,24 +504,23 @@ private fun parseTimerSeconds(command: String): Int {
 
 
 private fun launchYouTubeSearch(context: Context, query: String) {
+    val packageName = "com.google.android.youtube"
     try {
-        val intent = Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra(SearchManager.QUERY, query)
         if (query.isBlank()) {
-            val launch = context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
-            if (launch != null) context.startActivity(launch) else context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com")))
+            val launch = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) { context.startActivity(launch); return }
         } else {
-            try { context.startActivity(intent) }
-            catch (_: Exception) {
-                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + encoded)))
-            }
+            val searchIntent = Intent(Intent.ACTION_SEARCH).setPackage(packageName).putExtra(SearchManager.QUERY, query)
+            try { context.startActivity(searchIntent); return } catch (_: Exception) { }
         }
-    } catch (_: Exception) {
-        try {
-            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + encoded)))
-        } catch (_: Exception) { Toast.makeText(context, "YouTube/search app unavailable", Toast.LENGTH_SHORT).show() }
-    }
+        val appLaunch = context.packageManager.getLaunchIntentForPackage(packageName)
+        if (appLaunch != null) { context.startActivity(appLaunch); return }
+    } catch (_: Exception) { }
+    try {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val url = if (query.isBlank()) "https://www.youtube.com" else "https://www.youtube.com/results?search_query=" + encoded
+        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+    } catch (_: Exception) { Toast.makeText(context, "YouTube/search app unavailable", Toast.LENGTH_SHORT).show() }
 }
 
 private fun launchSystemSetting(context: Context, action: String, data: String? = null) {
