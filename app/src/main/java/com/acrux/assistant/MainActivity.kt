@@ -146,17 +146,17 @@ private fun ACRUXApp(activity: MainActivity) {
                     when {
                         // Natural-language YouTube commands: open, search, or request a song.
                         c.contains("youtube", true) && (c.contains("search", true) || c.contains("play", true) || c.contains("gana", true) || c.contains("song", true) || c.contains("music", true)) -> {
-                            val query = c.replace(Regex("(?i)\\\\byoutube\\\\b"), "")
-                                .replace(Regex("(?i)\\\\b(search|search for|play|gana|song|music|par|pe|mein|me|chalao|bajao|khojo)\\\\b"), " ")
-                                .replace(Regex("(?i)\\\\b(please|open|kholo|khol|on)\\\\b"), " ")
-                                .trim().replace(Regex("\\\\s+"), " ")
+                            val query = c.replace(Regex("(?i)\\byoutube\\b"), "")
+                                .replace(Regex("(?i)\\b(search|search for|play|gana|song|music|par|pe|mein|me|chalao|bajao|khojo)\\b"), " ")
+                                .replace(Regex("(?i)\\b(please|open|kholo|khol|on)\\b"), " ")
+                                .trim().replace(Regex("\\s+"), " ")
                             launchYouTubeSearch(context, query)
                         }
                         c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
-                        c.matches(Regex("(?i)\\\\s*(call|dial|isko call|call this)\\\\s*")) -> Toast.makeText(context, "Contact/number batao, e.g. call 9876543210", Toast.LENGTH_LONG).show()
+                        c.matches(Regex("(?i)\\s*(call|dial|isko call|call this)\\s*")) -> Toast.makeText(context, "Contact/number batao, e.g. call 9876543210", Toast.LENGTH_LONG).show()
                         c.contains("message", true) || c.contains("sms", true) || c.contains("text ", true) || c.contains("msg ", true) || c.contains("isko msg", true) || c.contains("isko message", true) -> {
-                            val payload = c.replace(Regex("(?i)^\\\\s*(message|msg|sms|text)\\\\s+"), "")
-                                .replace(Regex("(?i)^\\\\s*isko\\\\s+(message|msg|sms|text)\\\\s+"), "").trim()
+                            val payload = c.replace(Regex("(?i)^\\s*(message|msg|sms|text)\\s+"), "")
+                                .replace(Regex("(?i)^\\s*isko\\s+(message|msg|sms|text)\\s+"), "").trim()
                             val number = payload.substringBefore(" ").replace(Regex("[^+0-9]"), "")
                             val message = payload.substringAfter(" ", "").trim()
                             if (number.length >= 3) {
