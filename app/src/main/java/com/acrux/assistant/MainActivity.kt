@@ -240,7 +240,7 @@ private fun ACRUXApp(activity: MainActivity) {
                         c.contains("date time settings", true) || c.contains("date and time settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_DATE_SETTINGS)
                         c.contains("language settings", true) || c.contains("languages settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_LOCALE_SETTINGS)
                         c.contains("security settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_SECURITY_SETTINGS)
-                        c.contains("notification settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_NOTIFICATION_SETTINGS)
+                        c.contains("notification settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         c.matches(Regex("(?i)\\s*(settings|settings kholo|open settings)\\s*")) -> launchSystemSetting(context, android.provider.Settings.ACTION_SETTINGS)
                         c.contains("wifi settings", true) || c.contains("wi-fi settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_WIFI_SETTINGS)
                         c.contains("bluetooth settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
