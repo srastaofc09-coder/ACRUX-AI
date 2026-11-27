@@ -164,10 +164,9 @@ private fun ACRUXApp(activity: MainActivity) {
                     when {
                         // Natural-language YouTube commands: open, search, or request a song.
                         c.contains("youtube", true) && (c.contains("search", true) || c.contains("play", true) || c.contains("gana", true) || c.contains("song", true) || c.contains("music", true)) -> {
-                            val query = c.replace(Regex("(?i)\\byoutube\\b"), "")
-                                .replace(Regex("(?i)\\b(search|search for|play|gana|song|music|par|pe|mein|me|chalao|bajao|khojo)\\b"), " ")
-                                .replace(Regex("(?i)\\b(please|open|kholo|khol|on)\\b"), " ")
-                                .trim().replace(Regex("\\s+"), " ")
+                            val query = c.replace(Regex("(?i)\\\\byoutube\\\\b"), "")
+                                .replace(Regex("(?i)\\\\b(search|search for|play|gana|gaana|song|music|par|pe|mein|me|chalao|bajao|khojo|karke|kar ke|karo|karna|please|open|kholo|khol|on|the|a)\\\\b"), " ")
+                                .trim().replace(Regex("\\\\s+"), " ")
                             launchYouTubeSearch(context, query)
                         }
                         c.contains("youtube", true) && (c.contains("open", true) || c.contains("kholo", true) || c.contains("khol", true)) -> openTarget(context, "YouTube")
