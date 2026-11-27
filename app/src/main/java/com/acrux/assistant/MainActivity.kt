@@ -235,6 +235,13 @@ private fun ACRUXApp(activity: MainActivity) {
                                 } catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
                             } else Toast.makeText(context, "Use: sms number message", Toast.LENGTH_SHORT).show()
                         }
+                        c.contains("battery settings", true) || c.contains("battery kholo", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)
+                        c.contains("location settings", true) || c.contains("location kholo", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        c.contains("date time settings", true) || c.contains("date and time settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_DATE_SETTINGS)
+                        c.contains("language settings", true) || c.contains("languages settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_LOCALE_SETTINGS)
+                        c.contains("security settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_SECURITY_SETTINGS)
+                        c.contains("notification settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_NOTIFICATION_SETTINGS)
+                        c.matches(Regex("(?i)\\s*(settings|settings kholo|open settings)\\s*")) -> launchSystemSetting(context, android.provider.Settings.ACTION_SETTINGS)
                         c.contains("wifi settings", true) || c.contains("wi-fi settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_WIFI_SETTINGS)
                         c.contains("bluetooth settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
                         c.contains("display settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_DISPLAY_SETTINGS)
