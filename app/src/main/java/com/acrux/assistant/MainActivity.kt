@@ -262,7 +262,11 @@ private fun ACRUXApp(activity: MainActivity) {
                     language, { language = it; prefs.edit().putString("language", it).apply() }, voiceRate, { voiceRate = it; prefs.edit().putFloat("voice_rate", it).apply() }, voicePitch, { voicePitch = it; prefs.edit().putFloat("voice_pitch", it).apply() }, personality, { personality = it; prefs.edit().putString("personality", it).apply() }, responseLength, { responseLength = it; prefs.edit().putString("response_length", it).apply() }, { page = "home" })
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
-                    when {
+                    if (isAccessibilityCommand(c)) {
+                        context.sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND)
+                            .putExtra(AcruxAccessibilityService.EXTRA_COMMAND, c))
+                        Toast.makeText(context, "ACRUX app-control command: $c", Toast.LENGTH_SHORT).show()
+                    } else when {
                         // Natural-language YouTube commands: open, search, or request a song.
                         c.contains("youtube", true) && (c.contains("search", true) || c.contains("play", true) || c.contains("gana", true) || c.contains("song", true) || c.contains("music", true)) -> {
                             val query = c.replace(Regex("(?i)\\byoutube\\b"), "")
@@ -378,6 +382,7 @@ private fun ACRUXApp(activity: MainActivity) {
                             (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, android.media.AudioManager.FLAG_SHOW_UI)
                             activity.speak("Media muted")
                         }
+                        c.contains("accessibility settings", true) || c.contains("accessibility kholo", true) || c.contains("app control settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
                         c.contains("battery settings", true) || c.contains("battery kholo", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)
                         c.contains("location settings", true) || c.contains("location kholo", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                         c.contains("date time settings", true) || c.contains("date and time settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_DATE_SETTINGS)
@@ -635,6 +640,15 @@ private fun startVoice(context: Context, launcher: androidx.activity.result.Acti
     try { launcher.launch(intent) } catch (_: Exception) { Toast.makeText(context, "Voice input couldn't start", Toast.LENGTH_SHORT).show() }
 }
 
+private fun isAccessibilityCommand(command: String): Boolean {
+    val c = command.lowercase(Locale.ROOT).trim()
+    return c.startsWith("tap ") || c.startsWith("click ") || c.startsWith("press ") ||
+        c.startsWith("type ") || c.startsWith("write ") || c.startsWith("likho ") ||
+        c.startsWith("scroll ") || c == "back" || c == "go back" || c == "peeche jao" ||
+        c == "home" || c == "home screen" || c == "recents" || c == "recent apps" ||
+        c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" ||
+        c.startsWith("select ") || c.startsWith("open chat") || c.startsWith("chat kholo"
+}
 private fun extractAppTarget(command: String): String {
     return command
         .replace(Regex("(?i)^\\s*(please\\s+)?(open|launch|start|chalao|kholo|khol)\\s+"), "")
