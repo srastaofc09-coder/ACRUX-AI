@@ -1,0 +1,298 @@
+package com.acrux.assistant
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.SearchManager
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+private val bg = Color(0xFF070B16)
+private val panel = Color(0xFF111A2D)
+private val cyan = Color(0xFF53E5FF)
+private val violet = Color(0xFF8A7CFF)
+private val muted = Color(0xFF9AAAC5)
+
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+    private var speaker: TextToSpeech? = null
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        speaker = TextToSpeech(this, this)
+        setContent { ACRUXApp(this) }
+    }
+    override fun onInit(status: Int) { if (status == TextToSpeech.SUCCESS) speaker?.language = Locale.getDefault() }
+    fun speak(text: String) { speaker?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "acrux-speech") }
+    override fun onDestroy() { speaker?.stop(); speaker?.shutdown(); super.onDestroy() }
+}
+
+private data class Message(val text: String, val user: Boolean)
+
+@Composable
+private fun ACRUXApp(activity: MainActivity) {
+    val context = activity
+    val prefs = remember { context.getSharedPreferences("acrux_prefs", Context.MODE_PRIVATE) }
+    var assistantName by remember { mutableStateOf(prefs.getString("name", "ACRUX") ?: "ACRUX") }
+    var greeting by remember { mutableStateOf(prefs.getString("greeting", "At your service.") ?: "At your service.") }
+    var apiKey by remember { mutableStateOf(prefs.getString("groq_key", "") ?: "") }
+    var language by remember { mutableStateOf(prefs.getString("language", "Auto") ?: "Auto") }
+    var page by remember { mutableStateOf("home") }
+    var draft by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("SYSTEM READY") }
+    var thinking by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    val chat = remember { mutableStateListOf(Message("Hello. I'm " + assistantName + ". " + greeting, false)) }
+    val scope = rememberCoroutineScope()
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        listening = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            draft = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (draft.isNotBlank()) status = "VOICE INPUT RECEIVED"
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoice(context, voiceLauncher) else status = "MIC PERMISSION DENIED"
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = cyan, secondary = violet, background = bg, surface = panel)) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg, Color(0xFF0B1426), bg)))) {
+            when (page) {
+                "chat" -> ChatPage(assistantName, chat, draft, { draft = it }, thinking, listening, status,
+                    { page = "home" },
+                    {
+                        listening = true; status = "LISTENING"
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                            startVoice(context, voiceLauncher)
+                        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    {
+                        val prompt = draft.trim()
+                        if (prompt.isNotEmpty() && !thinking) {
+                            chat.add(Message(prompt, true)); draft = ""; thinking = true; status = "THINKING"
+                            scope.launch {
+                                val answer = if (apiKey.isBlank()) "Open Settings and add your Groq API key to enable AI chat. Basic phone commands work without it."
+                                else askGroq(apiKey, prompt, assistantName, language)
+                                chat.add(Message(answer, false)); thinking = false; status = "SYSTEM READY"; activity.speak(answer)
+                            }
+                        }
+                    })
+                "settings" -> SettingsPage(assistantName, { assistantName = it; prefs.edit().putString("name", it).apply() },
+                    greeting, { greeting = it; prefs.edit().putString("greeting", it).apply() },
+                    apiKey, { apiKey = it; prefs.edit().putString("groq_key", it).apply() },
+                    language, { language = it; prefs.edit().putString("language", it).apply() }, { page = "home" })
+                else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
+                    val c = command.trim()
+                    when {
+                        c.equals("timer", true) || c.contains("timer", true) -> {
+                            try { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, 300).putExtra(AlarmClock.EXTRA_MESSAGE, assistantName)) }
+                            catch (_: Exception) { Toast.makeText(context, "Timer app unavailable", Toast.LENGTH_SHORT).show() }
+                        }
+                        c.equals("search", true) -> { context.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, draft)); draft = "" }
+                        c.startsWith("open ", true) -> openTarget(context, c.substringAfter(" ").trim())
+                        else -> { page = "chat"; draft = c }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePage(name: String, greeting: String, status: String, onChat: () -> Unit, onSettings: () -> Unit, onCommand: (String) -> Unit) {
+    var command by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ACRUX  /  PERSONAL AI", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("Control Center", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = muted) }
+        }
+        Box(Modifier.fillMaxWidth().height(230.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(210.dp).background(Brush.radialGradient(listOf(Color(0x5533DFFF), Color(0x228A7CFF), Color.Transparent)), CircleShape))
+            Surface(Modifier.size(168.dp), shape = CircleShape, color = Color(0xFF0D1B30), border = androidx.compose.foundation.BorderStroke(2.dp, cyan.copy(alpha = .75f))) {
+                Box(contentAlignment = Alignment.Center) { Text("A", color = cyan, fontSize = 70.sp, fontWeight = FontWeight.Light) }
+            }
+            Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(status, color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("CORE ONLINE", color = muted, fontSize = 10.sp)
+            }
+        }
+        Text("Hello, Operator", color = muted, fontSize = 14.sp)
+        Text(greeting, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(18.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Terminal, null, tint = cyan)
+            TextField(command, { command = it }, Modifier.weight(1f), placeholder = { Text("Ask ACRUX or type command", color = muted) },
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
+            IconButton(onClick = { if (command.isNotBlank()) { onCommand(command); command = "" } }) { Icon(Icons.Default.Send, "Run command", tint = cyan) }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("QUICK ACCESS", color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile("AI CHAT", Icons.Default.Chat, Modifier.weight(1f), onChat)
+            Tile("WEB SEARCH", Icons.Default.Search, Modifier.weight(1f)) { onCommand("search") }
+            Tile("5-MIN TIMER", Icons.Default.Timer, Modifier.weight(1f)) { onCommand("timer") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Surface(color = panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { onSettings() }) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Tune, null, tint = violet); Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) { Text("Personalize " + name, color = Color.White, fontWeight = FontWeight.SemiBold); Text("Name, greeting, language & AI setup", color = muted, fontSize = 12.sp) }
+                Icon(Icons.Default.ChevronRight, null, tint = muted)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Voice is user-activated in this first build. Always-on wake-word listening will need a transparent foreground service and battery controls.", color = muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Tile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, action: () -> Unit) {
+    Surface(color = panel, shape = RoundedCornerShape(16.dp), modifier = modifier.clickable { action() }) {
+        Column(Modifier.padding(vertical = 16.dp, horizontal = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = cyan, modifier = Modifier.size(25.dp)); Spacer(Modifier.height(8.dp))
+            Text(title, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ChatPage(name: String, messages: List<Message>, draft: String, onDraft: (String) -> Unit, busy: Boolean, listening: Boolean, status: String, back: () -> Unit, mic: () -> Unit, send: () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, null, tint = cyan) }
+            Column(Modifier.weight(1f)) { Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text(if (busy) "PROCESSING..." else status, color = cyan, fontSize = 10.sp) }
+            Icon(Icons.Default.BubbleChart, null, tint = violet, modifier = Modifier.size(30.dp))
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(messages) { message ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.user) Arrangement.End else Arrangement.Start) {
+                    Surface(color = if (message.user) Color(0xFF17334A) else panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.widthIn(max = 320.dp)) {
+                        Text(message.text, Modifier.padding(14.dp), color = Color.White, fontSize = 14.sp)
+                    }
+                }
+            }
+            if (busy) item { Text(name + " is thinking…", color = cyan, fontSize = 12.sp) }
+        }
+        Row(Modifier.fillMaxWidth().background(panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = mic) { Icon(if (listening) Icons.Default.Mic else Icons.Default.MicNone, "Voice input", tint = if (listening) cyan else muted) }
+            TextField(draft, onDraft, Modifier.weight(1f), placeholder = { Text("Message " + name + "…", color = muted) },
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
+            IconButton(onClick = send, enabled = !busy) { Icon(Icons.Default.Send, "Send", tint = cyan) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(name: String, setName: (String) -> Unit, greeting: String, setGreeting: (String) -> Unit, apiKey: String, setKey: (String) -> Unit, language: String, setLanguage: (String) -> Unit, back: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = back) { Icon(Icons.Default.ArrowBack, null, tint = cyan) }; Text("Settings", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(12.dp))
+        Text("ASSISTANT IDENTITY", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        OutlinedTextField(name, setName, label = { Text("Assistant name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(greeting, setGreeting, label = { Text("Greeting") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(16.dp)); Text("LANGUAGE", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Box {
+            OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("Language: " + language); Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }
+            DropdownMenu(menu, { menu = false }) { listOf("Auto", "English", "Hindi", "Hinglish").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { setLanguage(item); menu = false }) } }
+        }
+        Spacer(Modifier.height(16.dp)); Text("GROQ AI CONNECTION", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("API key is stored in this app's private preferences. Do not share it or commit it to GitHub.", color = muted, fontSize = 12.sp)
+        OutlinedTextField(apiKey, setKey, label = { Text("Groq API key") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text("Model: openai/gpt-oss-120b. Internet required for AI chat.", color = muted, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp)); Text("PRIVACY", color = cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("Microphone is requested only when you tap voice input. This build uses Android speech recognition and does not save raw audio. Background wake-word listening is not active yet.", color = muted, fontSize = 13.sp)
+    }
+}
+
+private fun startVoice(context: Context, launcher: androidx.activity.result.ActivityResultLauncher<Intent>) {
+    if (!SpeechRecognizer.isRecognitionAvailable(context)) { Toast.makeText(context, "Speech recognition unavailable", Toast.LENGTH_LONG).show(); return }
+    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ACRUX")
+    }
+    try { launcher.launch(intent) } catch (_: Exception) { Toast.makeText(context, "Voice input couldn't start", Toast.LENGTH_SHORT).show() }
+}
+
+private fun openTarget(context: Context, target: String) {
+    if (target.isBlank()) return
+    try {
+        val normalized = target.lowercase(Locale.ROOT)
+        val apps = context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        val found = apps.firstOrNull { context.packageManager.getApplicationLabel(it).toString().lowercase(Locale.ROOT).contains(normalized) }
+        if (found != null) {
+            val launch = context.packageManager.getLaunchIntentForPackage(found.packageName)
+            if (launch != null) { context.startActivity(launch); return }
+        }
+        val link = if (target.startsWith("http://") || target.startsWith("https://")) target else "https://" + target
+        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)))
+    } catch (_: Exception) { Toast.makeText(context, "Couldn't open " + target, Toast.LENGTH_SHORT).show() }
+}
+
+private suspend fun askGroq(key: String, prompt: String, name: String, language: String): String = withContext(Dispatchers.IO) {
+    var conn: HttpURLConnection? = null
+    try {
+        conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 30000; conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.setRequestProperty("Authorization", "Bearer " + key)
+        val lang = if (language == "Auto") "the user's language" else language
+        val system = "You are " + name + ", a helpful Android assistant. Be honest about actions and reply in " + lang + ". Keep answers concise."
+        val payload = JSONObject().put("model", "openai/gpt-oss-120b")
+            .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("temperature", 0.7).put("max_tokens", 700).toString()
+        conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val response = stream.bufferedReader().use { it.readText() }
+        if (code !in 200..299) {
+            val detail = try { JSONObject(response).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
+            "AI connection error (" + code + "): " + (detail ?: "Check API key and internet.")
+        } else JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() } ?: "AI returned an empty response."
+    } catch (e: Exception) { "Couldn't connect to AI: " + (e.localizedMessage ?: "network error") }
+    finally { conn?.disconnect() }
+}
