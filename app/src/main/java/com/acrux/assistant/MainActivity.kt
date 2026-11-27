@@ -147,6 +147,23 @@ private fun ACRUXApp(activity: MainActivity) {
         } else if (!granted) Toast.makeText(context, "Phone permission is needed to place the confirmed call", Toast.LENGTH_LONG).show()
     }
 
+    var flashlightOn by remember { mutableStateOf(false) }
+    val flashlightPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                    cameraManager.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+                if (cameraId != null) {
+                    flashlightOn = !flashlightOn
+                    cameraManager.setTorchMode(cameraId, flashlightOn)
+                    activity.speak(if (flashlightOn) "Flashlight on" else "Flashlight off")
+                } else Toast.makeText(context, "Flashlight unavailable", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) { Toast.makeText(context, "Couldn't control flashlight", Toast.LENGTH_SHORT).show() }
+        } else Toast.makeText(context, "Camera permission is required for flashlight", Toast.LENGTH_LONG).show()
+    }
+
     val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && pendingContactNumber.isNotBlank() && pendingContactMessage.isNotBlank()) {
             val sent = sendSmsNow(context, pendingContactNumber, pendingContactMessage)
@@ -310,6 +327,28 @@ private fun ACRUXApp(activity: MainActivity) {
                                 } catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
                             } else Toast.makeText(context, "Use: sms number message", Toast.LENGTH_SHORT).show()
                         }
+                        c.contains("flashlight", true) || c.contains("torch", true) || c.contains("flash light", true) -> {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                try {
+                                    val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                                    val cameraId = cameraManager.cameraIdList.firstOrNull { id -> cameraManager.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                                    if (cameraId != null) { flashlightOn = !flashlightOn; cameraManager.setTorchMode(cameraId, flashlightOn); activity.speak(if (flashlightOn) "Flashlight on" else "Flashlight off") }
+                                    else Toast.makeText(context, "Flashlight unavailable", Toast.LENGTH_SHORT).show()
+                                } catch (_: Exception) { Toast.makeText(context, "Couldn't control flashlight", Toast.LENGTH_SHORT).show() }
+                            } else flashlightPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                        c.contains("volume up", true) || c.contains("volume badhao", true) || c.contains("awaaz badhao", true) -> {
+                            (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, android.media.AudioManager.FLAG_SHOW_UI)
+                            activity.speak("Volume increased")
+                        }
+                        c.contains("volume down", true) || c.contains("volume kam", true) || c.contains("awaaz kam", true) -> {
+                            (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI)
+                            activity.speak("Volume decreased")
+                        }
+                        c.contains("mute", true) || c.contains("sound band", true) -> {
+                            (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, android.media.AudioManager.FLAG_SHOW_UI)
+                            activity.speak("Media muted")
+                        }
                         c.contains("battery settings", true) || c.contains("battery kholo", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)
                         c.contains("location settings", true) || c.contains("location kholo", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                         c.contains("date time settings", true) || c.contains("date and time settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_DATE_SETTINGS)
@@ -324,7 +363,19 @@ private fun ACRUXApp(activity: MainActivity) {
                         c.contains("app settings", true) || c.contains("application settings", true) -> launchSystemSetting(context, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:" + context.packageName)
                         c.equals("tools", true) || c.contains("notes", true) || c.contains("calculator", true) -> page = "tools"
                         c.startsWith("open ", true) || c.endsWith(" kholo", true) || c.endsWith(" khol", true) || c.endsWith(" open", true) -> openTarget(context, extractAppTarget(c))
-                        else -> { page = "chat"; draft = c }
+                        else -> {
+                            page = "chat"
+                            draft = ""
+                            if (c.isNotBlank() && !thinking) {
+                                chat.add(Message(c, true)); persistChat(); thinking = true; status = "THINKING"
+                                scope.launch {
+                                    val answer = if (apiKey.isBlank()) "Open Settings and add your Groq API key to enable AI chat. Basic phone commands work without it."
+                                    else askGroq(apiKey, c, assistantName, language, prefs.getString("personality", "Balanced") ?: "Balanced", prefs.getString("response_length", "Medium") ?: "Medium")
+                                    chat.add(Message(answer, false)); persistChat(); thinking = false; status = "SYSTEM READY"
+                                    activity.speak(answer, prefs.getFloat("voice_rate", 1f), prefs.getFloat("voice_pitch", 1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
