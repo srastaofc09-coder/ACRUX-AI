@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setContent { ACRUXApp(this) }
     }
     override fun onInit(status: Int) { if (status == TextToSpeech.SUCCESS) speaker?.language = Locale.getDefault() }
-    fun speak(text: String) { speaker?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "acrux-speech") }
+    fun speak(text: String, rate: Float = 1f, pitch: Float = 1f) { speaker?.setSpeechRate(rate.coerceIn(0.6f, 1.5f)); speaker?.setPitch(pitch.coerceIn(0.7f, 1.4f)); speaker?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "acrux-speech") }
     override fun onDestroy() { speaker?.stop(); speaker?.shutdown(); super.onDestroy() }
 }
 
