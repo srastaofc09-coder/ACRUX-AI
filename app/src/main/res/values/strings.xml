@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acrux_accessibility_description">ACRUX uses screen text and accessible controls to carry out commands you speak, such as tapping buttons, typing into fields, scrolling, and navigating. Enable only if you want voice control across apps.</string>
+</resources>
