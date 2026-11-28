@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.BroadcastReceiver
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -17,6 +15,8 @@ import android.os.PowerManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import java.util.Locale
@@ -31,17 +31,32 @@ class AcruxVoiceService : Service() {
     private var restartQueued = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var speechOutputActive = false
-    private val speechDoneReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context?, intent: Intent?) {
-            speechOutputActive = false
-            scheduleRestart(300)
-        }
-    }
+    private var voiceTts: TextToSpeech? = null
+    private var voiceTtsReady = false
+    private var pendingSpeech: String? = null
+    private val speechUtteranceId = "acrux-service-voice"
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        try { registerReceiver(speechDoneReceiver, IntentFilter(ACTION_TTS_DONE)) } catch (_: Exception) { }
+        voiceTts = TextToSpeech(applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                voiceTtsReady = true
+                voiceTts?.language = Locale.getDefault()
+                voiceTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { }
+                    override fun onDone(utteranceId: String?) { if (utteranceId == speechUtteranceId) handler.post { finishSpeech() } }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { if (utteranceId == speechUtteranceId) handler.post { finishSpeech() } }
+                    override fun onError(utteranceId: String?, errorCode: Int) { if (utteranceId == speechUtteranceId) handler.post { finishSpeech() } }
+                })
+                pendingSpeech?.let { queued -> pendingSpeech = null; speakWithServiceTts(queued) }
+            } else {
+                voiceTtsReady = false
+                speechOutputActive = false
+                scheduleRestart(900)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -202,8 +217,18 @@ class AcruxVoiceService : Service() {
         speechOutputActive = true
         listening = false
         try { recognizer?.cancel() } catch (_: Exception) { }
-        val intent = Intent(ACTION_SPEAK).setPackage(packageName).putExtra(EXTRA_COMMAND, text)
-        sendBroadcast(intent)
+        if (voiceTtsReady) speakWithServiceTts(text) else pendingSpeech = text
+    }
+
+    private fun speakWithServiceTts(text: String) {
+        try { voiceTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, speechUtteranceId) }
+        catch (_: Exception) { finishSpeech() }
+    }
+
+    private fun finishSpeech() {
+        if (!speechOutputActive || stopping) return
+        speechOutputActive = false
+        scheduleRestart(450)
     }
 
     private fun updateNotification(text: String) {
@@ -238,9 +263,10 @@ class AcruxVoiceService : Service() {
         sessionActive = false
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()
-        try { unregisterReceiver(speechDoneReceiver) } catch (_: Exception) { }
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
+        try { voiceTts?.stop(); voiceTts?.shutdown() } catch (_: Exception) { }
+        voiceTts = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -249,9 +275,10 @@ class AcruxVoiceService : Service() {
         stopping = true
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()
-        try { unregisterReceiver(speechDoneReceiver) } catch (_: Exception) { }
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
+        try { voiceTts?.stop(); voiceTts?.shutdown() } catch (_: Exception) { }
+        voiceTts = null
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
