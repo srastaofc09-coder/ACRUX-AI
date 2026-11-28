@@ -266,14 +266,27 @@ private fun ACRUXApp(activity: MainActivity) {
                     language, { language = it; prefs.edit().putString("language", it).apply() }, voiceRate, { voiceRate = it; prefs.edit().putFloat("voice_rate", it).apply() }, voicePitch, { voicePitch = it; prefs.edit().putFloat("voice_pitch", it).apply() }, personality, { personality = it; prefs.edit().putString("personality", it).apply() }, responseLength, { responseLength = it; prefs.edit().putString("response_length", it).apply() }, { page = "home" })
                 else -> HomePage(assistantName, greeting, status, { page = "chat" }, { page = "settings" }) { command ->
                     val c = command.trim()
-                    if (c.equals("start background listening", true) || c.equals("start wake listening", true)) {
+                    if (isWakeWordOnly(c)) {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            val serviceIntent = Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_START)
+                            try {
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) ContextCompat.startForegroundService(context, serviceIntent) else context.startService(serviceIntent)
+                                Toast.makeText(context, "ARISE detected. Wake listening started; now speak your command.", Toast.LENGTH_LONG).show()
+                                activity.speak("Wake listening started. Command bolo.")
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Wake service couldn't start. Open Wake Listening and allow microphone permission.", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "Microphone permission is required. Allow it, then say ARISE again.", Toast.LENGTH_LONG).show()
+                        }
+                    } else if (c.equals("start background listening", true) || c.equals("start wake listening", true)) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             val serviceIntent = Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_START)
                             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) ContextCompat.startForegroundService(context, serviceIntent) else context.startService(serviceIntent)
                         } else Toast.makeText(context, "Wake Listening tile se microphone permission allow karo", Toast.LENGTH_LONG).show()
                     } else if (c.equals("freeze", true) || c.equals("standby", true)) {
                         context.startService(Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_FREEZE))
-                    } else if (c.equals("stop listening", true) || c.equals("stop acrux", true)) {
+                    } else if (c.equals("stop", true) || c.equals("stop listening", true) || c.equals("stop acrux", true)) {
                         context.startService(Intent(context, AcruxVoiceService::class.java).setAction(AcruxVoiceService.ACTION_STOP))
                     } else if (isAccessibilityCommand(c)) {
                         context.sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND)
