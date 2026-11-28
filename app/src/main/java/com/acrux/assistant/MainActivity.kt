@@ -15,6 +15,7 @@ import android.app.SearchManager
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -64,7 +65,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         speaker = TextToSpeech(this, this)
         setContent { ACRUXApp(this) }
     }
-    override fun onInit(status: Int) { if (status == TextToSpeech.SUCCESS) speaker?.language = Locale.getDefault() }
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            speaker?.language = Locale.getDefault()
+            speaker?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) { }
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == "acrux-speech") sendBroadcast(Intent(AcruxVoiceService.ACTION_TTS_DONE).setPackage(packageName))
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == "acrux-speech") sendBroadcast(Intent(AcruxVoiceService.ACTION_TTS_DONE).setPackage(packageName))
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    if (utteranceId == "acrux-speech") sendBroadcast(Intent(AcruxVoiceService.ACTION_TTS_DONE).setPackage(packageName))
+                }
+            })
+        }
+    }
     fun speak(text: String, rate: Float = 1f, pitch: Float = 1f) { speaker?.setSpeechRate(rate.coerceIn(0.6f, 1.5f)); speaker?.setPitch(pitch.coerceIn(0.7f, 1.4f)); speaker?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "acrux-speech") }
     override fun onDestroy() { speaker?.stop(); speaker?.shutdown(); super.onDestroy() }
 }
