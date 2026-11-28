@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -26,6 +27,7 @@ class AcruxVoiceService : Service() {
     private var stopping = false
     private var listening = false
     private var restartQueued = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -36,7 +38,7 @@ class AcruxVoiceService : Service() {
         when (intent?.action) {
             ACTION_STOP -> { stopServiceNow(); return START_NOT_STICKY }
             ACTION_FREEZE -> { sessionActive = false; updateNotification("Standby — say ARISE or ACRUX"); say("Standby. Say ARISE or ACRUX."); }
-            ACTION_START, null -> { stopping = false; startForegroundSafely(); beginRecognizer() }
+            ACTION_START, null -> { stopping = false; startForegroundSafely(); acquireWakeLock(); beginRecognizer() }
         }
         return START_STICKY
     }
@@ -46,6 +48,23 @@ class AcruxVoiceService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else startForeground(NOTIFICATION_ID, notification)
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock?.isHeld != true) {
+                val power = getSystemService(POWER_SERVICE) as PowerManager
+                wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ACRUX::VoiceKeepAlive").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun releaseWakeLock() {
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
+        wakeLock = null
     }
 
     private fun beginRecognizer() {
@@ -204,6 +223,7 @@ class AcruxVoiceService : Service() {
         stopping = true
         sessionActive = false
         handler.removeCallbacksAndMessages(null)
+        releaseWakeLock()
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -213,6 +233,7 @@ class AcruxVoiceService : Service() {
     override fun onDestroy() {
         stopping = true
         handler.removeCallbacksAndMessages(null)
+        releaseWakeLock()
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
         super.onDestroy()
