@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -28,10 +30,18 @@ class AcruxVoiceService : Service() {
     private var listening = false
     private var restartQueued = false
     private var wakeLock: PowerManager.WakeLock? = null
+    private var speechOutputActive = false
+    private val speechDoneReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            speechOutputActive = false
+            scheduleRestart(300)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        try { registerReceiver(speechDoneReceiver, IntentFilter(ACTION_TTS_DONE)) } catch (_: Exception) { }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -90,9 +100,10 @@ class AcruxVoiceService : Service() {
         override fun onRmsChanged(rmsdB: Float) { }
         override fun onBufferReceived(buffer: ByteArray?) { }
         override fun onEndOfSpeech() { listening = false }
-        override fun onError(error: Int) { listening = false; scheduleRestart() }
+        override fun onError(error: Int) { listening = false; if (!speechOutputActive) scheduleRestart() }
         override fun onResults(results: android.os.Bundle?) {
             listening = false
+            if (speechOutputActive) return
             val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
             if (phrase.isNotBlank()) processPhrase(phrase)
             scheduleRestart(350)
@@ -188,6 +199,9 @@ class AcruxVoiceService : Service() {
     }
 
     private fun say(text: String) {
+        speechOutputActive = true
+        listening = false
+        try { recognizer?.cancel() } catch (_: Exception) { }
         val intent = Intent(ACTION_SPEAK).setPackage(packageName).putExtra(EXTRA_COMMAND, text)
         sendBroadcast(intent)
     }
@@ -224,6 +238,7 @@ class AcruxVoiceService : Service() {
         sessionActive = false
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()
+        try { unregisterReceiver(speechDoneReceiver) } catch (_: Exception) { }
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -234,6 +249,7 @@ class AcruxVoiceService : Service() {
         stopping = true
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()
+        try { unregisterReceiver(speechDoneReceiver) } catch (_: Exception) { }
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
         super.onDestroy()
@@ -246,6 +262,7 @@ class AcruxVoiceService : Service() {
         const val ACTION_STOP = "com.acrux.assistant.VOICE_STOP"
         const val ACTION_VOICE_COMMAND = "com.acrux.assistant.VOICE_COMMAND"
         const val ACTION_SPEAK = "com.acrux.assistant.VOICE_SPEAK"
+        const val ACTION_TTS_DONE = "com.acrux.assistant.TTS_DONE"
         const val EXTRA_COMMAND = "command"
         private const val CHANNEL_ID = "acrux_voice_service"
         private const val NOTIFICATION_ID = 7291
