@@ -471,33 +471,27 @@ private fun ACRUXApp(activity: MainActivity) {
                     }
                 }
             }
-            if (showContactConfirm) {
-                AlertDialog(
-                    onDismissRequest = { showContactConfirm = false },
-                    title = { Text("Confirm contact") },
-                    text = { Text(if (pendingContactAction == "call") "ACRUX: ${pendingContactName} ko call karun? Number: ${pendingContactNumber}" else if (pendingContactMessage.isNotBlank()) "ACRUX: ${pendingContactName} ko yeh SMS bhejun?\\n\\n${pendingContactMessage}" else "ACRUX: ${pendingContactName} ke liye SMS compose karun? Number: ${pendingContactNumber}") },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            showContactConfirm = false
-                            if (pendingContactAction == "call") {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                                    try { context.startActivity(Intent(Intent.ACTION_CALL, android.net.Uri.parse("tel:" + pendingContactNumber))) }
-                                    catch (_: Exception) { Toast.makeText(context, "Call couldn't be started", Toast.LENGTH_SHORT).show() }
-                                } else callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
-                            } else if (pendingContactMessage.isNotBlank()) {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
-                                    val sent = sendSmsNow(context, pendingContactNumber, pendingContactMessage)
-                                    Toast.makeText(context, if (sent) "SMS send requested" else "SMS couldn't be sent", Toast.LENGTH_LONG).show()
-                                    if (sent) activity.speak("SMS send requested")
-                                } else smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-                            } else {
-                                try { context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + pendingContactNumber))) }
-                                catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
-                            }
-                        }) { Text("Yes, continue") }
-                    },
-                    dismissButton = { TextButton(onClick = { showContactConfirm = false }) { Text("Cancel") } }
-                )
+            LaunchedEffect(showContactConfirm, pendingContactAction, pendingContactNumber, pendingContactMessage) {
+                if (showContactConfirm) {
+                    showContactConfirm = false
+                    if (pendingContactNumber.isBlank()) {
+                        Toast.makeText(context, "Contact phone number unavailable", Toast.LENGTH_SHORT).show()
+                    } else if (pendingContactAction == "call") {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            try { context.startActivity(Intent(Intent.ACTION_CALL, android.net.Uri.parse("tel:" + pendingContactNumber))) }
+                            catch (_: Exception) { Toast.makeText(context, "Call couldn't be started", Toast.LENGTH_SHORT).show() }
+                        } else callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                    } else if (pendingContactMessage.isNotBlank()) {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+                            val sent = sendSmsNow(context, pendingContactNumber, pendingContactMessage)
+                            Toast.makeText(context, if (sent) "SMS send requested" else "SMS couldn't be sent", Toast.LENGTH_LONG).show()
+                            if (sent) activity.speak("SMS send requested")
+                        } else smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                    } else {
+                        try { context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + pendingContactNumber))) }
+                        catch (_: Exception) { Toast.makeText(context, "Messaging app unavailable", Toast.LENGTH_SHORT).show() }
+                    }
+                }
             }
         }
     }
