@@ -64,6 +64,20 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         speaker = TextToSpeech(this, this)
         setContent { ACRUXApp(this) }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
+            !android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "ACRUX ko Display over other apps permission allow karo", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (_: Exception) {
+                Toast.makeText(this, "Settings > Apps > ACRUX > Display over other apps mein permission allow karo", Toast.LENGTH_LONG).show()
+            }
+        }
     }
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
