@@ -101,11 +101,11 @@ class AcruxVoiceService : Service() {
             return
         }
         try {
-            recognizer?.destroy()
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { it.setRecognitionListener(listener) }
+            discardRecognizer()
             startListening()
         } catch (_: Exception) {
-            scheduleRestart()
+            discardRecognizer()
+            scheduleRestart(900)
         }
     }
 
@@ -115,16 +115,29 @@ class AcruxVoiceService : Service() {
         override fun onRmsChanged(rmsdB: Float) { }
         override fun onBufferReceived(buffer: ByteArray?) { }
         override fun onEndOfSpeech() { listening = false }
-        override fun onError(error: Int) { listening = false; if (!speechOutputActive) scheduleRestart() }
+        override fun onError(error: Int) {
+            listening = false
+            if (speechOutputActive || stopping) return
+            discardRecognizer()
+            scheduleRestart(700)
+        }
         override fun onResults(results: android.os.Bundle?) {
             listening = false
-            if (speechOutputActive) return
+            if (speechOutputActive || stopping) return
             val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
             if (phrase.isNotBlank()) processPhrase(phrase)
-            scheduleRestart(350)
+            discardRecognizer()
+            scheduleRestart(700)
         }
         override fun onPartialResults(partialResults: android.os.Bundle?) { }
         override fun onEvent(eventType: Int, params: android.os.Bundle?) { }
+    }
+
+    private fun discardRecognizer() {
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        try { recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
+        listening = false
     }
 
     private fun startListening() {
@@ -137,8 +150,17 @@ class AcruxVoiceService : Service() {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
-        try { recognizer?.startListening(intent); listening = true }
-        catch (_: Exception) { listening = false; scheduleRestart(800) }
+        try {
+            if (recognizer == null) {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { it.setRecognitionListener(listener) }
+            }
+            recognizer?.startListening(intent)
+            listening = true
+        } catch (_: Exception) {
+            listening = false
+            discardRecognizer()
+            scheduleRestart(900)
+        }
     }
 
     private fun processPhrase(phrase: String) {
@@ -216,7 +238,7 @@ class AcruxVoiceService : Service() {
     private fun say(text: String) {
         speechOutputActive = true
         listening = false
-        try { recognizer?.cancel() } catch (_: Exception) { }
+        discardRecognizer()
         if (voiceTtsReady) speakWithServiceTts(text) else pendingSpeech = text
     }
 
@@ -228,7 +250,8 @@ class AcruxVoiceService : Service() {
     private fun finishSpeech() {
         if (!speechOutputActive || stopping) return
         speechOutputActive = false
-        scheduleRestart(450)
+        // Give the TTS audio tail time to clear before opening the microphone again.
+        scheduleRestart(900)
     }
 
     private fun updateNotification(text: String) {
