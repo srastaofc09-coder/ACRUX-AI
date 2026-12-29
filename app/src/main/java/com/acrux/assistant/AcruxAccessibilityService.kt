@@ -54,6 +54,7 @@ class AcruxAccessibilityService : AccessibilityService() {
                 clickText(target)
             }
             c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" -> clickText("send")
+            c.contains("first song") || c.contains("first video") || c.contains("pehla gana") || c.contains("pehla gaana") || c.contains("first result") || c.contains("play first") -> clickFirstVideoResult()
             c.startsWith("open ") || c.startsWith("launch ") || c.endsWith(" kholo") -> {
                 val target = raw.replace(Regex("(?i)^\\s*(open|launch)\\s+"), "")
                     .replace(Regex("(?i)\\s+kholo$"), "").trim()
@@ -61,6 +62,19 @@ class AcruxAccessibilityService : AccessibilityService() {
             }
             else -> announce("App control: tap [button], type [text], scroll down, back ya send")
         }
+    }
+
+
+    private fun clickFirstVideoResult() {
+        val root = rootInActiveWindow ?: run { announce("YouTube screen abhi available nahi hai"); return }
+        val nodes = collect(root)
+        val match = nodes.firstOrNull { node ->
+            val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()).lowercase(Locale.ROOT)
+            (label.contains("video") || label.contains("views") || label.contains(" ago") || label.contains("official") || label.contains("song")) && (node.isClickable || node.parent?.isClickable == true)
+        }
+        if (match == null) { announce("First video result nahi mila. Search results kholkar dobara bolo."); return }
+        val ok = if (match.isClickable) match.performAction(AccessibilityNodeInfo.ACTION_CLICK) else match.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        announce(if (ok) "First visible video result open kar raha hoon" else "First result select nahi ho saka")
     }
 
     private fun clickText(target: String) {
