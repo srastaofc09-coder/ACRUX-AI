@@ -101,10 +101,8 @@ class AcruxVoiceService : Service() {
             return
         }
         try {
-            discardRecognizer()
             startListening()
         } catch (_: Exception) {
-            discardRecognizer()
             scheduleRestart(900)
         }
     }
@@ -118,8 +116,7 @@ class AcruxVoiceService : Service() {
         override fun onError(error: Int) {
             listening = false
             if (speechOutputActive || stopping) return
-            discardRecognizer()
-            scheduleRestart(700)
+            scheduleRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1200 else 500)
         }
         override fun onResults(results: android.os.Bundle?) {
             listening = false
@@ -129,8 +126,7 @@ class AcruxVoiceService : Service() {
             // Wake-word handling may start TTS. Do not queue a second restart here:
             // finishSpeech() owns reopening the microphone after the prompt finishes.
             if (speechOutputActive || stopping) return
-            discardRecognizer()
-            scheduleRestart(700)
+            scheduleRestart(250)
         }
         override fun onPartialResults(partialResults: android.os.Bundle?) { }
         override fun onEvent(eventType: Int, params: android.os.Bundle?) { }
@@ -161,7 +157,6 @@ class AcruxVoiceService : Service() {
             listening = true
         } catch (_: Exception) {
             listening = false
-            discardRecognizer()
             scheduleRestart(900)
         }
     }
@@ -199,10 +194,10 @@ class AcruxVoiceService : Service() {
         val words = text.split(" ").filter { it.isNotBlank() }
         for (i in words.indices) {
             val word = words[i]
-            if (word == "acrux" || word == "arise" || word == "aris") {
+            if (word in setOf("acrux", "acruks", "acux", "acrx", "acrus", "acru", "arise", "aris", "arize", "arice")) {
                 return Pair(true, (words.take(i) + words.drop(i + 1)).joinToString(" "))
             }
-            if (distance(word, "acrux") <= 1 || distance(word, "arise") <= 1) {
+            if (distance(word, "acrux") <= 1 || distance(word, "arise") <= 1 || distance(word, "acux") <= 1 || distance(word, "arize") <= 1) {
                 return Pair(true, (words.take(i) + words.drop(i + 1)).joinToString(" "))
             }
         }
