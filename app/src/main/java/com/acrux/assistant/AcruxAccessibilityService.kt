@@ -71,7 +71,8 @@ class AcruxAccessibilityService : AccessibilityService() {
                 }
                 clickText(target)
             }
-            c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" || c.startsWith("send this reply") || c.startsWith("send the reply") -> clickText("send")
+            c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" ||
+                c.startsWith("send this reply") || c.startsWith("send the reply") || c.startsWith("send it") -> sendMessageNow()
             c.contains("first song") || c.contains("first video") || c.contains("pehla gana") || c.contains("pehla gaana") || c.contains("first result") || c.contains("play first") -> clickFirstVideoResult()
             c.startsWith("open ") || c.startsWith("launch ") || c.endsWith(" kholo") -> {
                 val target = raw.replace(Regex("(?i)^\\s*(open|launch)\\s+"), "")
@@ -93,6 +94,38 @@ class AcruxAccessibilityService : AccessibilityService() {
         if (match == null) { announce("First video result nahi mila. Search results kholkar dobara bolo."); return }
         val ok = if (match.isClickable) match.performAction(AccessibilityNodeInfo.ACTION_CLICK) else match.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         announce(if (ok) "First visible video result open kar raha hoon" else "First result select nahi ho saka")
+    }
+
+    /**
+     * Find the actual send control exposed by the messaging app. Some OEM SMS
+     * apps expose it as an ImageButton with a content description or resource id,
+     * not visible text, so searching only for the word "send" is insufficient.
+     */
+    private fun sendMessageNow() {
+        val root = rootInActiveWindow ?: run { announce("Messaging screen nahi mil rahi"); return }
+        val nodes = collect(root)
+        val keys = listOf("send", "send_message", "message_send", "send_button", "btn_send", "ic_send", "paper_plane")
+        val match = nodes.firstOrNull { node ->
+            if (!node.isClickable && node.parent?.isClickable != true) return@firstOrNull false
+            val label = (node.text?.toString().orEmpty() + " " +
+                node.contentDescription?.toString().orEmpty() + " " +
+                node.viewIdResourceName.orEmpty()).lowercase(Locale.ROOT)
+            keys.any { label.contains(it) }
+        }
+        if (match != null) {
+            val ok = if (match.isClickable) match.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                else match.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            announce(if (ok) "Send button press kiya. Delivery status check karo." else "Send control mila, lekin app ne tap accept nahi kiya")
+            return
+        }
+        // Only use the keyboard send action when an editable message field is focused.
+        val focused = nodes.firstOrNull { it.isEditable && it.isFocused }
+        if (focused != null && android.os.Build.VERSION.SDK_INT >= 30) {
+            val ok = focused.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER)
+            announce(if (ok) "Keyboard send action diya. Message status check karo." else "Send control expose nahi hua; manually send dabao.")
+            return
+        }
+        announce("Send control accessibility mein expose nahi hua. Green send icon manually dabao.")
     }
 
     private fun clickText(target: String) {
