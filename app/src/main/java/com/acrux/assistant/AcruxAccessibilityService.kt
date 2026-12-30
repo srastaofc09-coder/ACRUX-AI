@@ -183,9 +183,30 @@ class AcruxAccessibilityService : AccessibilityService() {
     private fun handleMessage(raw: String) {
         val payload = raw.trim().replace(Regex("(?i)^(message|msg|sms|text)\\s+"), "")
         val numberToken = payload.substringBefore(" ")
-        val number = normalizeNumber(numberToken) ?: findContactNumber(payload)
+        var number = normalizeNumber(numberToken)
+        var message = if (number != null) payload.substringAfter(" ", "") else ""
+        if (number == null) {
+            val needle = payload.lowercase(Locale.ROOT)
+            try {
+                contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                    var bestName = ""
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(0).orEmpty()
+                        val normalizedName = name.lowercase(Locale.ROOT).trim()
+                        if (normalizedName.isNotBlank() && needle.startsWith(normalizedName) &&
+                            (needle.length == normalizedName.length || needle[normalizedName.length] == ' ') &&
+                            normalizedName.length > bestName.length) {
+                            bestName = normalizedName
+                            number = cursor.getString(1).orEmpty().replace(Regex("[^+0-9]"), "")
+                            message = payload.substring(normalizedName.length).trim()
+                        }
+                    }
+                }
+            } catch (_: Exception) { }
+        }
         if (number.isNullOrBlank()) { announce("Contact nahi mila. Contact permission aur naam check karo."); return }
-        val message = if (normalizeNumber(numberToken) != null) payload.substringAfter(" ", "") else ""
         try {
             val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (message.isNotBlank()) intent.putExtra("sms_body", message)
