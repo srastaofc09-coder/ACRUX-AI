@@ -250,7 +250,7 @@ class AcruxVoiceService : Service() {
             c.startsWith("scroll ") || c.startsWith("select ") ||
             c == "back" || c == "go back" || c == "home" || c == "home screen" ||
             c == "recents" || c == "recent apps" || c.startsWith("open chat") ||
-            c.startsWith("chat kholo") || c.endsWith(" kholo") || c.endsWith(" khol")
+            c.startsWith("chat kholo") || c.startsWith("switch to ") || c.startsWith("go to ") || c.startsWith("navigate to ") || c.startsWith("call ") || c.startsWith("dial ") || c.startsWith("phone ") || c.startsWith("message ") || c.startsWith("msg ") || c.startsWith("sms ") || c.startsWith("text ") || c.startsWith("send this reply") || c.startsWith("send the reply") || c == "send" || c == "send message" || c.endsWith(" kholo") || c.endsWith(" khol")
         if (appControl) {
             sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND).setPackage(packageName)
                 .putExtra(AcruxAccessibilityService.EXTRA_COMMAND, command))
