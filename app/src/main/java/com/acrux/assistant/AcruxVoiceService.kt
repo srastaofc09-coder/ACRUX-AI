@@ -20,10 +20,17 @@ import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** Foreground microphone service: wake phrase -> persistent voice command session. */
 class AcruxVoiceService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var commandJob: kotlinx.coroutines.Job? = null
     private var recognizer: SpeechRecognizer? = null
     private var sessionActive = false
     private var stopping = false
@@ -62,7 +69,7 @@ class AcruxVoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopServiceNow(); return START_NOT_STICKY }
-            ACTION_FREEZE -> { sessionActive = false; updateNotification("Standby — say ARISE or ACRUX"); say("Standby. Say ARISE or ACRUX."); }
+            ACTION_FREEZE -> { commandJob?.cancel(); commandJob = null; try { voiceTts?.stop() } catch (_: Exception) { }; speechOutputActive = false; sessionActive = false; updateNotification("Standby — say ARISE or ACRUX"); say("Standby. Say ARISE or ACRUX."); }
             ACTION_START, null -> { stopping = false; startForegroundSafely(); acquireWakeLock(); beginRecognizer() }
         }
         return START_STICKY
@@ -177,6 +184,7 @@ class AcruxVoiceService : Service() {
             normalized == "acrux stop" || normalized == "arise stop") {
             // Interrupt the current assistant speech/task without shutting down the
             // persistent foreground microphone service.
+            commandJob?.cancel(); commandJob = null
             try { voiceTts?.stop() } catch (_: Exception) { }
             speechOutputActive = false
             sessionActive = true
@@ -230,8 +238,11 @@ class AcruxVoiceService : Service() {
     }
 
     private fun dispatchCommand(command: String) {
-        if (command.isBlank()) return
-        updateNotification("Command: " + command.take(45))
+        if (command.isBlank() || stopping) return
+        commandJob?.cancel(); commandJob = null
+        try { voiceTts?.stop() } catch (_: Exception) { }
+        speechOutputActive = false
+        updateNotification("Working: " + command.take(42))
         val c = command.lowercase(Locale.ROOT).trim()
         val appControl = c.startsWith("open ") || c.startsWith("launch ") ||
             c.startsWith("tap ") || c.startsWith("click ") || c.startsWith("press ") ||
@@ -241,17 +252,35 @@ class AcruxVoiceService : Service() {
             c == "recents" || c == "recent apps" || c.startsWith("open chat") ||
             c.startsWith("chat kholo") || c.endsWith(" kholo") || c.endsWith(" khol")
         if (appControl) {
-            // Accessibility service can launch/control apps even while MainActivity
-            // is not in the foreground and its Compose receiver is unavailable.
-            sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND)
-                .setPackage(packageName)
+            sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND).setPackage(packageName)
                 .putExtra(AcruxAccessibilityService.EXTRA_COMMAND, command))
-        } else {
-            sendBroadcast(Intent(ACTION_VOICE_COMMAND).setPackage(packageName)
-                .putExtra(EXTRA_COMMAND, command))
+            updateNotification("App-control command sent")
+            scheduleRestart(500)
+            return
+        }
+        commandJob = commandScope.launch {
+            val prefs = getSharedPreferences("acrux_prefs", MODE_PRIVATE)
+            val key = prefs.getString("groq_key", "").orEmpty()
+            if (key.isBlank()) {
+                say("AI knowledge replies need a Groq API key. Open ACRUX settings and add it.")
+                updateNotification("AI setup needed — open ACRUX settings")
+                return@launch
+            }
+            updateNotification("Thinking: " + command.take(35))
+            val answer = try {
+                askGroq(key, command, prefs.getString("name", "ACRUX") ?: "ACRUX",
+                    prefs.getString("language", "Auto") ?: "Auto",
+                    prefs.getString("personality", "Balanced") ?: "Balanced",
+                    prefs.getString("response_length", "Medium") ?: "Medium")
+            } catch (e: Exception) {
+                "I couldn't complete that request. " + (e.localizedMessage ?: "Please try again.")
+            }
+            if (!stopping && commandJob?.isActive == true) {
+                updateNotification("Replying")
+                say(answer)
+            }
         }
     }
-
     private fun scheduleRestart(delay: Long = 600) {
         if (stopping || restartQueued) return
         restartQueued = true
@@ -311,6 +340,7 @@ class AcruxVoiceService : Service() {
         stopping = true
         sessionActive = false
         handler.removeCallbacksAndMessages(null)
+        commandJob?.cancel(); commandScope.cancel()
         releaseWakeLock()
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
