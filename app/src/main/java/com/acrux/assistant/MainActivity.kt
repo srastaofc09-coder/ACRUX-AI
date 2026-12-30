@@ -799,7 +799,7 @@ private fun openTarget(context: Context, target: String) {
     } catch (_: Exception) { Toast.makeText(context, "Couldn't open " + target, Toast.LENGTH_SHORT).show() }
 }
 
-private suspend fun askGroq(key: String, prompt: String, name: String, language: String, personality: String, responseLength: String): String = withContext(Dispatchers.IO) {
+suspend fun askGroq(key: String, prompt: String, name: String, language: String, personality: String, responseLength: String): String = withContext(Dispatchers.IO) {
     var conn: HttpURLConnection? = null
     try {
         conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
