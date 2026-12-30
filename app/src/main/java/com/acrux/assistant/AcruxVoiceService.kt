@@ -169,8 +169,19 @@ class AcruxVoiceService : Service() {
             say("Standby. Say ARISE or ACRUX.")
             return
         }
-        if (normalized == "stop listening" || normalized == "stop acrux" || normalized == "acrux stop" || normalized == "arise stop" || normalized == "stop") {
+        if (normalized == "stop listening" || normalized == "stop acrux" || normalized == "turn off acrux" || normalized == "shutdown acrux") {
             stopServiceNow()
+            return
+        }
+        if (normalized == "stop" || normalized == "cancel" || normalized == "stop task" || normalized == "cancel that" ||
+            normalized == "acrux stop" || normalized == "arise stop") {
+            // Interrupt the current assistant speech/task without shutting down the
+            // persistent foreground microphone service.
+            try { voiceTts?.stop() } catch (_: Exception) { }
+            speechOutputActive = false
+            sessionActive = true
+            updateNotification("Stopped — still listening for commands")
+            scheduleRestart(250)
             return
         }
         val wake = findWake(normalized)
@@ -221,7 +232,24 @@ class AcruxVoiceService : Service() {
     private fun dispatchCommand(command: String) {
         if (command.isBlank()) return
         updateNotification("Command: " + command.take(45))
-        sendBroadcast(Intent(ACTION_VOICE_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, command))
+        val c = command.lowercase(Locale.ROOT).trim()
+        val appControl = c.startsWith("open ") || c.startsWith("launch ") ||
+            c.startsWith("tap ") || c.startsWith("click ") || c.startsWith("press ") ||
+            c.startsWith("type ") || c.startsWith("write ") || c.startsWith("likho ") ||
+            c.startsWith("scroll ") || c.startsWith("select ") ||
+            c == "back" || c == "go back" || c == "home" || c == "home screen" ||
+            c == "recents" || c == "recent apps" || c.startsWith("open chat") ||
+            c.startsWith("chat kholo") || c.endsWith(" kholo") || c.endsWith(" khol")
+        if (appControl) {
+            // Accessibility service can launch/control apps even while MainActivity
+            // is not in the foreground and its Compose receiver is unavailable.
+            sendBroadcast(Intent(AcruxAccessibilityService.ACTION_COMMAND)
+                .setPackage(packageName)
+                .putExtra(AcruxAccessibilityService.EXTRA_COMMAND, command))
+        } else {
+            sendBroadcast(Intent(ACTION_VOICE_COMMAND).setPackage(packageName)
+                .putExtra(EXTRA_COMMAND, command))
+        }
     }
 
     private fun scheduleRestart(delay: Long = 600) {
