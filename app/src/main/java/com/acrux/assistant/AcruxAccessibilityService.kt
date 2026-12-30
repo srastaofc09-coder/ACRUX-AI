@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.provider.ContactsContract
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -14,6 +16,8 @@ import java.util.Locale
 
 /** User-enabled accessibility bridge for voice-driven app interaction. */
 class AcruxAccessibilityService : AccessibilityService() {
+    private var lastObservedPackage: String = ""
+    private var lastVisibleLabels: List<String> = emptyList()
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val command = intent?.getStringExtra(EXTRA_COMMAND)?.trim().orEmpty()
@@ -26,7 +30,18 @@ class AcruxAccessibilityService : AccessibilityService() {
         ContextCompat.registerReceiver(this, commandReceiver, IntentFilter(ACTION_COMMAND), ContextCompat.RECEIVER_NOT_EXPORTED)
         Toast.makeText(this, "ACRUX app-control service enabled", Toast.LENGTH_SHORT).show()
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { }
+    // Observe foreground app/window changes locally; no screenshots or screen text are uploaded.
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg.isBlank() || pkg == packageName) return
+        lastObservedPackage = pkg
+        val root = rootInActiveWindow ?: return
+        lastVisibleLabels = collect(root).asSequence()
+            .filter { !it.isEditable }
+            .map { (it.text?.toString().orEmpty() + " " + it.contentDescription?.toString().orEmpty()).trim() }
+            .filter { it.isNotBlank() }.distinct().take(100).toList()
+    }
     override fun onInterrupt() { }
     override fun onDestroy() {
         try { unregisterReceiver(commandReceiver) } catch (_: Exception) { }
@@ -41,7 +56,10 @@ class AcruxAccessibilityService : AccessibilityService() {
             c == "recents" || c == "recent apps" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
             c.contains("scroll down") || c.contains("neeche scroll") || c == "down" -> scroll(true)
             c.contains("scroll up") || c.contains("upar scroll") || c == "up" -> scroll(false)
+            c.startsWith("switch to ") || c.startsWith("go to ") || c.startsWith("navigate to ") -> clickSection(raw.substringAfter(" ").substringAfter(" ").trim())
             c.startsWith("type ") || c.startsWith("write ") || c.startsWith("likho ") -> typeText(raw.substringAfter(' ').trim())
+            c.startsWith("call ") || c.startsWith("dial ") || c.startsWith("phone ") -> handleCall(raw.substringAfter(' ').trim())
+            c.startsWith("message ") || c.startsWith("msg ") || c.startsWith("sms ") || c.startsWith("text ") -> handleMessage(raw)
             c.startsWith("tap ") || c.startsWith("click ") || c.startsWith("press ") || c.startsWith("select ") ||
                 c.startsWith("open chat") || c.startsWith("chat kholo") -> {
                 val target = when {
@@ -53,7 +71,7 @@ class AcruxAccessibilityService : AccessibilityService() {
                 }
                 clickText(target)
             }
-            c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" -> clickText("send")
+            c == "send" || c == "send message" || c == "bhej do" || c == "bhejo" || c.startsWith("send this reply") || c.startsWith("send the reply") -> clickText("send")
             c.contains("first song") || c.contains("first video") || c.contains("pehla gana") || c.contains("pehla gaana") || c.contains("first result") || c.contains("play first") -> clickFirstVideoResult()
             c.startsWith("open ") || c.startsWith("launch ") || c.endsWith(" kholo") -> {
                 val target = raw.replace(Regex("(?i)^\\s*(open|launch)\\s+"), "")
@@ -100,6 +118,80 @@ class AcruxAccessibilityService : AccessibilityService() {
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         val ok = edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         announce(if (ok) "Text type kar diya" else "Text field mein type nahi ho saka")
+    }
+
+
+    private fun clickSection(rawTarget: String) {
+        val target = rawTarget.lowercase(Locale.ROOT).replace(Regex("\\b(section|tab|page)\\b"), "").trim()
+        val candidates = when {
+            target.contains("reel") -> listOf("Reels", "Reel")
+            target == "dm" || target.contains("direct message") || target.contains("inbox") || target.contains("message") -> listOf("Messages", "Message", "Direct", "Inbox")
+            target.contains("home") -> listOf("Home", "Home tab")
+            target.contains("profile") -> listOf("Profile", "Your profile")
+            target.contains("search") || target.contains("explore") -> listOf("Search", "Explore")
+            else -> listOf(rawTarget.trim())
+        }
+        val ok = candidates.any { clickTextQuiet(it) }
+        announce(if (ok) "Opened " + rawTarget else "Current screen par " + rawTarget + " control nahi mila")
+    }
+
+    private fun clickTextQuiet(target: String): Boolean {
+        val needle = target.lowercase(Locale.ROOT).trim()
+        val root = rootInActiveWindow ?: return false
+        val match = collect(root).firstOrNull { node ->
+            val text = node.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val desc = node.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            (text == needle || desc == needle || text.contains(needle) || desc.contains(needle)) && (node.isClickable || node.parent?.isClickable == true)
+        } ?: return false
+        return if (match.isClickable) match.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            else match.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
+    private fun normalizeNumber(value: String): String? {
+        if (!value.trim().matches(Regex("[+0-9() .-]{7,}"))) return null
+        return value.replace(Regex("[^+0-9]"), "").takeIf { it.count { ch -> ch.isDigit() } >= 7 }
+    }
+
+    private fun findContactNumber(query: String): String? {
+        val needle = query.lowercase(Locale.ROOT).trim()
+        if (needle.isBlank()) return null
+        return try {
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                var best: String? = null
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0).orEmpty().lowercase(Locale.ROOT)
+                    val number = cursor.getString(1).orEmpty()
+                    if (name == needle) return number.replace(Regex("[^+0-9]"), "")
+                    if (best == null && (name.startsWith(needle) || name.contains(needle))) best = number.replace(Regex("[^+0-9]"), "")
+                }
+                best
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private fun handleCall(query: String) {
+        val number = normalizeNumber(query) ?: findContactNumber(query)
+        if (number.isNullOrBlank()) { announce("Contact nahi mila. Contact permission aur naam check karo."); return }
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            announce("Dialer khol diya. Number check karke call button dabao.")
+        } catch (_: Exception) { announce("Dialer open nahi ho saka") }
+    }
+
+    private fun handleMessage(raw: String) {
+        val payload = raw.trim().replace(Regex("(?i)^(message|msg|sms|text)\\s+"), "")
+        val numberToken = payload.substringBefore(" ")
+        val number = normalizeNumber(numberToken) ?: findContactNumber(payload)
+        if (number.isNullOrBlank()) { announce("Contact nahi mila. Contact permission aur naam check karo."); return }
+        val message = if (normalizeNumber(numberToken) != null) payload.substringAfter(" ", "") else ""
+        try {
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (message.isNotBlank()) intent.putExtra("sms_body", message)
+            startActivity(intent)
+            announce(if (message.isBlank()) "Message composer khol diya" else "Message draft ready. Check karke send dabao.")
+        } catch (_: Exception) { announce("Messaging app open nahi ho saka") }
     }
 
     private fun scroll(forward: Boolean) {
