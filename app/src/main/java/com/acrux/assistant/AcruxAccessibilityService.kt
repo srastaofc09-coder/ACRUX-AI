@@ -118,13 +118,8 @@ class AcruxAccessibilityService : AccessibilityService() {
             announce(if (ok) "Send button press kiya. Delivery status check karo." else "Send control mila, lekin app ne tap accept nahi kiya")
             return
         }
-        // Only use the keyboard send action when an editable message field is focused.
-        val focused = nodes.firstOrNull { it.isEditable && it.isFocused }
-        if (focused != null && android.os.Build.VERSION.SDK_INT >= 30) {
-            val ok = focused.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER)
-            announce(if (ok) "Keyboard send action diya. Message status check karo." else "Send control expose nahi hua; manually send dabao.")
-            return
-        }
+        // Do not guess or press an unrelated control when the send button is
+        // not exposed by the messaging app's accessibility tree.
         announce("Send control accessibility mein expose nahi hua. Green send icon manually dabao.")
     }
 
