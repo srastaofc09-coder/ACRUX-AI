@@ -170,26 +170,32 @@ class AcruxVoiceService : Service() {
 
     private fun processPhrase(phrase: String) {
         val normalized = phrase.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
-        if (normalized == "freeze" || normalized == "standby" || normalized == "acrux freeze" || normalized == "arise freeze") {
+        // Handle control words before wake-word parsing so "ACRUX freeze" and
+        // "ARISE stop" cannot accidentally be sent to the AI as ordinary questions.
+        val control = normalized.removePrefix("acrux ").removePrefix("arise ").trim()
+        if (control == "freeze" || control == "standby" || control == "go standby" ||
+            normalized == "freeze acrux" || normalized == "standby acrux") {
+            commandJob?.cancel(); commandJob = null
+            try { voiceTts?.stop() } catch (_: Exception) { }
+            speechOutputActive = false
             sessionActive = false
             updateNotification("Standby — say ARISE or ACRUX")
-            say("Standby. Say ARISE or ACRUX.")
+            scheduleRestart(350)
             return
         }
-        if (normalized == "stop listening" || normalized == "stop acrux" || normalized == "turn off acrux" || normalized == "shutdown acrux") {
+        if (control == "stop listening" || control == "turn off acrux" || control == "shutdown acrux" ||
+            normalized == "stop acrux listening") {
             stopServiceNow()
             return
         }
-        if (normalized == "stop" || normalized == "cancel" || normalized == "stop task" || normalized == "cancel that" ||
-            normalized == "acrux stop" || normalized == "arise stop") {
-            // Interrupt the current assistant speech/task without shutting down the
-            // persistent foreground microphone service.
+        if (control == "stop" || control == "cancel" || control == "stop task" ||
+            control == "cancel that" || control == "stop now" || control == "cancel task") {
             commandJob?.cancel(); commandJob = null
             try { voiceTts?.stop() } catch (_: Exception) { }
             speechOutputActive = false
             sessionActive = true
             updateNotification("Stopped — still listening for commands")
-            scheduleRestart(250)
+            scheduleRestart(350)
             return
         }
         val wake = findWake(normalized)
